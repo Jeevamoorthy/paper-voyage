@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Paper Voyage — an open world of water and dust</title>
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <div id="hud" class="hidden">
+    <div class="brand">
+      <div class="brand-title">PAPER VOYAGE</div>
+      <div class="brand-sub" id="biomeLabel">Open sea</div>
+    </div>
+
+    <div class="topright">
+      <div class="pill" id="clockPill"><span id="clockIcon">☀</span><span id="clockText">09:12</span></div>
+      <div class="pill weather" id="weatherPill"><span id="weatherIcon">☀</span><span id="weatherText">Clear skies</span></div>
+      <div class="pill wallet"><span class="coin">◈</span><span id="coinText">0</span></div>
+      <button class="icon-btn" id="muteBtn" title="Mute (V)">♪</button>
+      <button class="icon-btn" id="helpBtn" title="Controls (H)">?</button>
+    </div>
+
+    <div class="minimap-wrap">
+      <canvas id="minimap" width="440" height="440"></canvas>
+      <div class="map-frame"></div>
+      <div class="map-north">N</div>
+      <div class="map-coords" id="mapCoords">0, 0</div>
+      <div class="map-legend">
+        <span><i class="dot dock"></i>dock</span>
+        <span><i class="dot village"></i>village</span>
+        <span><i class="dot vault"></i>vault</span>
+      </div>
+    </div>
+
+    <div class="vessel">
+      <div class="vessel-mode" id="vesselMode">SAIL</div>
+      <div class="vessel-speed"><span id="speedValue">0</span><span class="unit" id="speedUnit">kn</span></div>
+      <div class="vessel-bar"><i id="speedBar"></i></div>
+      <div class="vessel-hint" id="vesselHint">W / S — sail · A / D — steer</div>
+    </div>
+
+    <div class="quest" id="questCard">
+      <div class="quest-kicker">CONTRACT</div>
+      <div class="quest-title" id="questTitle">Finding a harbour…</div>
+      <div class="quest-meta">
+        <span id="questDist">—</span>
+        <span class="quest-reward" id="questReward"></span>
+      </div>
+    </div>
+
+    <div class="compass" id="compass">
+      <div class="compass-strip" id="compassStrip"></div>
+      <div class="compass-needle"></div>
+    </div>
+
+    <div class="alert" id="alert"></div>
+    <div class="prompt" id="prompt"></div>
+    <div class="toast-stack" id="toastStack"></div>
+
+    <div class="footnote">PAPER VOYAGE · procedural earth · sail the water, drive the dust</div>
+  </div>
+
+  <div id="loading">
+    <div class="load-inner">
+      <div class="load-mark">◈</div>
+      <div class="load-title">PAPER VOYAGE</div>
+      <div class="load-sub">shaping continents, folding waves…</div>
+      <div class="load-bar"><i id="loadFill"></i></div>
+      <div class="load-pct" id="loadPct">0%</div>
+    </div>
+  </div>
+
+  <div id="intro" class="hidden">
+    <div class="intro-vignette"></div>
+    <div class="intro-inner">
+      <div class="intro-kicker">AN OPEN WORLD EXPERIMENT</div>
+      <h1>Paper<br/>Voyage</h1>
+      <p class="intro-line">You are a paper boat on the water and a toy car on the land.<br/>
+        Cross oceans. Delve into vaults. Deliver cargo across a world that builds itself.</p>
+      <div class="intro-controls">
+        <div><b>W A S D</b><span>sail · drive · steer</span></div>
+        <div><b>SHIFT</b><span>boost</span></div>
+        <div><b>SPACE</b><span>brake / drift</span></div>
+        <div><b>DRAG · WHEEL</b><span>orbit · zoom</span></div>
+        <div><b>E</b><span>interact</span></div>
+        <div><b>K</b><span>weather</span></div>
+        <div><b>J</b><span>tsunami</span></div>
+        <div><b>L</b><span>tornado</span></div>
+        <div><b>T</b><span>time of day</span></div>
+        <div><b>H</b><span>help</span></div>
+      </div>
+      <button id="startBtn" class="start-btn"><span>Set Sail</span><small>click to begin · sound on</small></button>
+      <div class="intro-note">Best with headphones. WebGL 2 required.</div>
+    </div>
+  </div>
+
+  <div id="help" class="hidden">
+    <div class="help-panel">
+      <div class="help-head">
+        <h2>Captain's notes</h2>
+        <button id="helpClose" class="icon-btn">✕</button>
+      </div>
+      <div class="help-grid">
+        <div><b>W / ↑</b><span>Throttle</span></div>
+        <div><b>S / ↓</b><span>Reverse</span></div>
+        <div><b>A D / ← →</b><span>Steer</span></div>
+        <div><b>Shift</b><span>Boost</span></div>
+        <div><b>Space</b><span>Brake / drift</span></div>
+        <div><b>E</b><span>Interact with docks & vaults</span></div>
+        <div><b>K</b><span>Cycle weather & blizzard</span></div>
+        <div><b>J</b><span>Summon tsunami</span></div>
+        <div><b>L</b><span>Summon tornado</span></div>
+        <div><b>T</b><span>Skip 2 hours</span></div>
+        <div><b>V</b><span>Mute</span></div>
+        <div><b>Drag / Wheel</b><span>Orbit & zoom camera</span></div>
+        <div><b>R</b><span>Return to last harbour</span></div>
+        <div><b>H</b><span>Close this panel</span></div>
+      </div>
+      <p class="help-note">Your vessel transforms by itself: on water you are folded paper, on land you are a toy car.
+        Storms raise the sea; a tsunami can pick you up and throw you. The world is streamed from noise
+        in every direction — keep sailing and it keeps generating.</p>
+      <div class="help-foot">Goal: carry cargo between harbours, loot ancient vaults, and see how far the map goes.</div>
+    </div>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

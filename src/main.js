@@ -374,11 +374,14 @@ function frame(now) {
     const dx = player.position.x - ts.center.x;
     const dz = player.position.z - ts.center.y;
     const along = dx * ts.dir.x + dz * ts.dir.y;
-    const near = 1 - clamp(Math.abs(along) / 300, 0, 1);
+    const near = 1 - clamp(Math.abs(along) / 340, 0, 1);
     const op = ts.fade * Math.min(1, Math.max(0, (26 - ts.life) / 6));
-    targetSurge = near * 3.6 * op;
+    targetSurge = near * 6.2 * op;
+    ocean.flood = Math.max(ocean.flood || 0, near * 7.5 * op);
   }
-  ocean.surge += (targetSurge - ocean.surge) * Math.min(1, dt * 2.2);
+  // Pooled tsunami water in coastal pits drains/vanishes naturally over time
+  ocean.flood = (ocean.flood || 0) * Math.exp(-dt * 0.14);
+  ocean.surge += (Math.max(targetSurge, ocean.flood) - ocean.surge) * Math.min(1, dt * 1.8);
 
   terrain.snowCover = weather.snowIntensity;
   chunkManager.setSeason(terrain, weather, time);

@@ -557,12 +557,11 @@ function pickTree(biome, rng) {
   const r = rng();
   switch (biome) {
     case BIOMES.FOREST:
-      if (r < 0.44) return 'pine';
-      if (r < 0.74) return 'broadleaf';
-      if (r < 0.82) return 'autumnTree';
-      if (r < 0.88) return 'phMoss';
-      if (r < 0.94) return 'bush';
-      return 'phDeadTrunk';
+      if (r < 0.48) return 'pine';
+      if (r < 0.78) return 'broadleaf';
+      if (r < 0.86) return 'autumnTree';
+      if (r < 0.92) return 'phMoss';
+      return 'bush';
     case BIOMES.JUNGLE:
       if (r < 0.22) return 'giant';
       if (r < 0.48) return 'palm';
@@ -572,19 +571,18 @@ function pickTree(biome, rng) {
       if (r < 0.95) return 'bioFern';
       return 'fern';
     case BIOMES.GRASSLAND:
-      if (r < 0.34) return 'broadleaf';
-      if (r < 0.45) return 'pine';
-      if (r < 0.64) return 'bush';
-      if (r < 0.78) return 'fern';
-      if (r < 0.86) return 'phGazania';
-      if (r < 0.92) return 'phUrsinia';
-      if (r < 0.96) return 'rock';
-      return 'log';
+      if (r < 0.36) return 'broadleaf';
+      if (r < 0.48) return 'pine';
+      if (r < 0.68) return 'bush';
+      if (r < 0.82) return 'fern';
+      if (r < 0.89) return 'phGazania';
+      if (r < 0.95) return 'phUrsinia';
+      return 'rock';
     case BIOMES.BEACH:
-      if (r < 0.68) return 'palm';
-      if (r < 0.82) return 'rock';
-      if (r < 0.92) return 'phIceplant';
-      return 'log';
+      if (r < 0.74) return 'palm';
+      if (r < 0.88) return 'rock';
+      if (r < 0.94) return 'phIceplant';
+      return rng() < 0.45 ? 'log' : 'rock';
     case BIOMES.DESERT:
       if (r < 0.36) return 'cactus';
       if (r < 0.56) return 'agave';

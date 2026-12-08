@@ -83,9 +83,9 @@ void main() {
     float across = length(rel - uTsunami.zw * along);
     float envAlong = exp(-(along * along) / (48.0 * 48.0));
     float envAcross = 1.0 - smoothstep(180.0, 520.0, across);
-    // Tsunami wave breaks on shore and forms a curling barrel/chapel crest
-    float waterMask = smoothstep(8.0, -2.5, shoreH);
-    float crestShape = envAlong * envAcross * shoal * waterMask;
+    // Tsunami wave runs up onto coastal land, fills low pits/basins, and drains naturally
+    float waterMask = smoothstep(22.0, -1.0, shoreH);
+    float crestShape = envAlong * envAcross * max(shoal, 0.45) * waterMask;
     tWave = uTsunamiAmp * crestShape;
     // Forward curl on the upper face so it forms an overhanging barrel wave
     float curlPush = uTsunamiAmp * 0.55 * smoothstep(0.35, 1.0, crestShape) * step(-20.0, along);
@@ -388,7 +388,8 @@ export class Ocean {
       const across = Math.hypot(rx - this.tsunamiVec.z * along, rz - this.tsunamiVec.w * along);
       const envAlong = Math.exp(-(along * along) / (48 * 48));
       const envAcross = 1 - smoothstep(180, 520, across);
-      tH = this.tsunamiAmp * envAlong * envAcross * shoal;
+      const waterMask = smoothstep(22.0, -1.0, floor);
+      tH = this.tsunamiAmp * envAlong * envAcross * Math.max(shoal, 0.45) * waterMask;
       const dAlong = -2 * along / (48 * 48) * tH;
       dhx += this.tsunamiVec.z * dAlong;
       dhz += this.tsunamiVec.w * dAlong;

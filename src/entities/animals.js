@@ -499,11 +499,17 @@ export class Wildlife {
           d.userData.legs = legs;
           if (entry.animations && entry.animations.length > 0) {
             const mixer = new THREE.AnimationMixer(d);
-            const clip = entry.animations.find((c) => /walk|run|gallop/i.test(c.name)) || entry.animations[0];
-            const action = mixer.clipAction(clip);
-            action.play();
+            const idleClip = entry.animations.find((c) => /idle/i.test(c.name)) || entry.animations[0];
+            const walkClip = entry.animations.find((c) => /walk/i.test(c.name)) || idleClip;
+            const runClip = entry.animations.find((c) => /gallop|run/i.test(c.name)) || walkClip;
+            d.userData.actions = {
+              idle: mixer.clipAction(idleClip),
+              walk: mixer.clipAction(walkClip),
+              run: mixer.clipAction(runClip),
+            };
+            d.userData.activeAnim = 'idle';
+            d.userData.actions.idle.play();
             d.userData.mixer = mixer;
-            d.userData.action = action;
             this.mixers.push(mixer);
           }
           d.scale.setScalar(key === 'fox' ? 0.9 : 1.05);
@@ -1110,6 +1116,7 @@ export class Wildlife {
       if (this.terrain.biomeAt(d.position.x, d.position.z, hHere) === BIOMES.OCEAN) { d.visible = false; continue; }
 
       const torDist = tor ? Math.hypot(d.position.x - tor.center.x, d.position.z - tor.center.y) : Infinity;
+      const fleeing = torDist < 180 || dd < 24;
       if (torDist < 180) {
         u.state = 'walk';
         u.target.set(d.position.x + (d.position.x - tor.center.x), 0, d.position.z + (d.position.z - tor.center.y));
@@ -1133,8 +1140,8 @@ export class Wildlife {
           let dy = targetYaw - d.rotation.y;
           while (dy > Math.PI) dy -= Math.PI * 2;
           while (dy < -Math.PI) dy += Math.PI * 2;
-          d.rotation.y += clamp(dy, -2.6 * dt, 2.6 * dt);
-          walkSpeed = u.speed * (torDist < 180 ? 2.4 : dd < 24 ? 1.9 : 1);
+          d.rotation.y += clamp(dy, -2.8 * dt, 2.8 * dt);
+          walkSpeed = fleeing ? u.speed * 4.8 : u.speed * 1.45;
           const nx = d.position.x + Math.sin(d.rotation.y) * walkSpeed * dt;
           const nz = d.position.z + Math.cos(d.rotation.y) * walkSpeed * dt;
           const nh = this.terrain.heightAt(nx, nz);
@@ -1181,7 +1188,17 @@ export class Wildlife {
       u.legs.forEach((leg, i) => {
         leg.rotation.x = Math.sin(u.legPhase + i * 1.7) * 0.5 * (walkSpeed > 0 ? 1 : 0.15);
       });
-      if (u.mixer) u.mixer.update(dt * (walkSpeed > 0.1 ? 1.15 : 0.25));
+      if (u.mixer && u.actions) {
+        const desiredAnim = walkSpeed <= 0.05 ? 'idle' : fleeing ? 'run' : 'walk';
+        if (u.activeAnim !== desiredAnim) {
+          const prev = u.actions[u.activeAnim];
+          const next = u.actions[desiredAnim];
+          if (prev) prev.fadeOut(0.25);
+          if (next) next.reset().fadeIn(0.25).play();
+          u.activeAnim = desiredAnim;
+        }
+        u.mixer.update(dt * (desiredAnim === 'run' ? 1.1 : desiredAnim === 'walk' ? 0.95 : 0.7));
+      }
       if (u.neck) u.neck.rotation.x = Math.sin(time * 1.2 + u.legPhase * 0.1) * 0.08;
     }
 

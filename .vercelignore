@@ -1,0 +1,8 @@
+node_modules
+assets_raw
+fine-print-revenge
+docs
+tools
+.git
+.vscode
+*.log

@@ -1,3 +1,4 @@
+import { inject } from '@vercel/analytics';
 import * as THREE from 'three';
 import { Terrain, ChunkManager } from './world/terrain.js';
 import { Ocean } from './world/ocean.js';
@@ -14,6 +15,9 @@ import { Sound } from './core/audio.js';
 import { Input } from './core/input.js';
 import { PostFX, QUALITY_PRESETS } from './core/postprocessing.js';
 import { clamp } from './core/noise.js';
+
+// Initialize Vercel Web Analytics
+inject();
 
 // ---------------------------------------------------------------------------
 // renderer

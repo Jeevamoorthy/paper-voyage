@@ -18,8 +18,8 @@ const M = {
   cloth: new THREE.MeshStandardMaterial({ color: '#c2683c', roughness: 1 }),
   glass: new THREE.MeshStandardMaterial({ color: '#ffd27a', emissive: '#ffb347', emissiveIntensity: 2.2, roughness: 0.2 }),
   fire: new THREE.MeshStandardMaterial({ color: '#ff7a2a', emissive: '#ff8c2a', emissiveIntensity: 3.2, roughness: 0.5 }),
-  basalt: new THREE.MeshStandardMaterial({ color: '#4d4844', roughness: 0.96, flatShading: true }),
-  basaltDark: new THREE.MeshStandardMaterial({ color: '#35312e', roughness: 1, flatShading: true }),
+  basalt: new THREE.MeshStandardMaterial({ color: '#6e655b', roughness: 0.96, flatShading: true }),
+  basaltDark: new THREE.MeshStandardMaterial({ color: '#4c4640', roughness: 1, flatShading: true }),
   lava: new THREE.MeshStandardMaterial({ color: '#ff5c1e', emissive: '#ff3c00', emissiveIntensity: 2.4, roughness: 0.55, flatShading: true }),
 };
 
@@ -226,16 +226,15 @@ function buildVillage(group, terrain, x, z, rng, kit = null) {
   flame.position.y = 0.85;
   fire.add(flame);
   group.add(fire);
-  const light = new THREE.PointLight(0xff8a3a, 18, 26, 1.8);
-  light.position.set(0, 1.6, 0);
-  group.add(light);
+  // No dynamic PointLight: adding/removing landmark lights changes the global
+  // light count and forces every material in the scene to recompile. The flame
+  // itself is emissive, which reads well at night without the cost.
 
   const label = makeLabel('VILLAGE');
   label.position.set(0, 14, 0);
   group.add(label);
 
   group.userData.animated = (t) => {
-    light.intensity = 13 + Math.sin(t * 7.1) * 2.2 + Math.sin(t * 13.7) * 1.1;
     flame.scale.y = 0.85 + Math.sin(t * 9.3) * 0.15;
   };
   return { type: 'village', x, z, radius: 34, houses };
@@ -274,9 +273,7 @@ function buildDock(group, terrain, x, z, dir, rng) {
   lamp.scale.setScalar(0.32);
   lamp.position.set(1.8, 4.9, len - 4);
   group.add(lamp);
-  const lampLight = new THREE.PointLight(0xffc46b, 8, 22, 2);
-  lampLight.position.copy(lamp.position);
-  group.add(lampLight);
+  // glow only (no PointLight) so streaming docks never rebuild shaders
 
   // flag
   const flagPole = cyl(group, M.metal, 0.06, 0.06, 5, -1.7, 3.9, 3, 5);
@@ -297,17 +294,12 @@ function buildDock(group, terrain, x, z, dir, rng) {
   cyl(buoy, M.red, 0.46, 0.62, 1.2, 0, 0.25, 0, 8);
   cyl(buoy, M.plaster, 0.5, 0.54, 0.4, 0, 0.78, 0, 8);
   cone(buoy, M.red, 0.36, 0.8, 0, 1.35, 0);
-  const buoyLight = new THREE.PointLight(0xff7a5c, 3.2, 14, 2);
-  buoyLight.position.set(0, 1.5, 0);
-  buoy.add(buoyLight);
   group.add(buoy);
 
   group.userData.animated = (t) => {
     flag.rotation.y = Math.PI / 2 + Math.sin(t * 2.2) * 0.22;
-    lampLight.intensity = 7 + Math.sin(t * 3.7) * 1.1;
     buoy.position.y = buoyY + Math.sin(t * 1.35) * 0.28;
     buoy.rotation.z = Math.sin(t * 1.1) * 0.12;
-    buoyLight.intensity = 2.4 + Math.sin(t * 2.6) * 1.4;
   };
 
   const seaward = new THREE.Vector3(x + dir.x * 22, 0, z + dir.z * 22);
@@ -339,9 +331,8 @@ function buildLighthouse(group, terrain, x, z, rng) {
   const roof = cone(group, M.red, 2.8, 2.2, 0, y + 4.1, 0);
   roof.castShadow = true;
 
-  const light = new THREE.PointLight(0xffd07a, 26, 140, 1.6);
-  light.position.set(0, y + 1.8, 0);
-  group.add(light);
+  // rotating beam only; a PointLight here used to recompile the whole scene
+  // whenever a lighthouse streamed in
 
   // rotating beam
   const beamGeo = new THREE.ConeGeometry(7, 130, 18, 1, true);
@@ -365,7 +356,6 @@ function buildLighthouse(group, terrain, x, z, rng) {
   group.userData.animated = (t) => {
     beam.rotation.y = t * 0.55;
     beam2.rotation.y = t * 0.55 + Math.PI;
-    light.intensity = 22 + Math.sin(t * 2.4) * 5;
   };
   return { type: 'lighthouse', x, z, radius: 18 };
 }
@@ -403,9 +393,7 @@ function buildDungeon(group, terrain, x, z, rng) {
   }));
   glow.position.set(0, 3.6, 0.8);
   group.add(glow);
-  const light = new THREE.PointLight(0x45f0d0, 12, 30, 2);
-  light.position.set(0, 3.5, 2.5);
-  group.add(light);
+  // additive glow plane replaces a dynamic PointLight
 
   // steps
   for (let i = 0; i < 4; i++) box(group, M.stoneDark, 9 - i * 0.6, 0.45, 1.6, 0, 0.2 + i * 0.45, 8 + i * 1.5);
@@ -416,11 +404,98 @@ function buildDungeon(group, terrain, x, z, rng) {
 
   group.userData.animated = (t) => {
     glow.material.opacity = 0.16 + Math.sin(t * 2.2) * 0.07;
-    light.intensity = 10 + Math.sin(t * 3.1) * 3;
     runeMat.opacity = 0.65 + Math.sin(t * 4.0) * 0.25;
   };
   group.userData.dungeon = true;
   return { type: 'dungeon', x, z, radius: 12, object: group };
+}
+
+function buildCave(group, terrain, x, z, rng) {
+  const h = terrain.heightAt(x, z);
+  group.position.set(x, h - 0.3, z);
+  group.rotation.y = rng() * Math.PI * 2;
+
+  // A craggy rock mound with a mouth on +Z. The mouth is left open by skipping
+  // the boulders in that arc, then framed with jambs and a lintel.
+  const N = 22;
+  for (let i = 0; i < N; i++) {
+    const a = (i / N) * Math.PI * 2;
+    const dz = Math.sin(a);
+    if (dz > 0.5) continue; // entrance gap
+    const rr = 5.2 + rng() * 3.4;
+    const s = 1.9 + rng() * 2.8;
+    const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(s, 0), i % 3 ? M.basalt : M.stoneDark);
+    rock.position.set(Math.cos(a) * rr, 1.0 + rng() * 4.2, dz * rr);
+    rock.rotation.set(rng() * 3, rng() * 3, rng() * 3);
+    rock.scale.y = 0.85 + rng() * 0.6;
+    rock.castShadow = true;
+    rock.receiveShadow = true;
+    group.add(rock);
+  }
+  // flanking shoulders frame the mouth
+  for (const sx of [-1, 1]) {
+    const big = new THREE.Mesh(new THREE.DodecahedronGeometry(3.4, 0), M.basaltDark);
+    big.position.set(sx * 5.2, 2.4, 3.6);
+    big.rotation.set(rng() * 2, rng() * 3, rng() * 2);
+    big.scale.set(1.05, 1.35, 1);
+    big.castShadow = true;
+    big.receiveShadow = true;
+    group.add(big);
+  }
+  // crown so the top reads as a solid hillside
+  for (let i = 0; i < 10; i++) {
+    const s = 3.2 + rng() * 2.8;
+    const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(s, 0), M.basaltDark);
+    rock.position.set((rng() - 0.5) * 6.4, 6.4 + rng() * 3.0, (rng() - 0.5) * 6.4);
+    rock.rotation.set(rng() * 3, rng() * 3, rng() * 3);
+    rock.castShadow = true;
+    rock.receiveShadow = true;
+    group.add(rock);
+  }
+  // entrance frame
+  for (const sx of [-1, 1]) {
+    box(group, M.stoneDark, 1.8, 5.0, 1.8, sx * 2.9, 2.4, 5.0);
+  }
+  box(group, M.stoneDark, 8.0, 1.7, 2.1, 0, 5.1, 5.0);
+
+  const portal = new THREE.Mesh(
+    new THREE.PlaneGeometry(5.2, 4.9),
+    new THREE.MeshBasicMaterial({ color: '#04060a', transparent: true, opacity: 0.98 })
+  );
+  portal.position.set(0, 2.35, 4.2);
+  group.add(portal);
+
+  // faint warm glow from the depths (emissive geometry, never a PointLight)
+  const ember = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.2, 2.6),
+    new THREE.MeshBasicMaterial({
+      color: '#ff9a4a', transparent: true, opacity: 0.16,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    })
+  );
+  ember.position.set(0, 1.1, 4.35);
+  group.add(ember);
+
+  // damp moss and ferns around the mouth
+  const mossMat = new THREE.MeshStandardMaterial({ color: '#3f6b34', roughness: 1, flatShading: true });
+  for (let i = 0; i < 7; i++) {
+    const a = (rng() - 0.5) * 2.4;
+    const r = 5.6 + rng() * 1.8;
+    const patch = new THREE.Mesh(new THREE.SphereGeometry(0.5 + rng() * 0.9, 6, 4), mossMat);
+    patch.position.set(Math.sin(a) * r, 0.1 + rng() * 0.3, Math.cos(a) * r);
+    patch.scale.y = 0.35;
+    group.add(patch);
+  }
+
+  const label = makeLabel('CAVERN', '#d8c9a6');
+  label.position.set(0, 13.2, 0);
+  group.add(label);
+
+  group.userData.animated = (t) => {
+    ember.material.opacity = 0.1 + Math.sin(t * 1.7) * 0.05;
+  };
+  group.userData.cave = true;
+  return { type: 'cave', x, z, radius: 10, object: group };
 }
 
 function buildRuins(group, terrain, x, z, rng) {
@@ -635,9 +710,7 @@ function buildVolcano(group, terrain, x, z, rng) {
     group.add(rock);
   }
 
-  const glow = new THREE.PointLight(0xff5a1e, 40, 190, 1.7);
-  glow.position.set(0, H - 2, 0);
-  group.add(glow);
+  // volcanic glow is emissive geometry + smoke; no dynamic PointLight
 
   // smoke column
   const puffs = [];
@@ -958,10 +1031,14 @@ export class Landmarks {
     } else if (roll < 0.60) {
       const spot = this.findFlat(rng, centerX, centerZ, 6, 80);
       if (spot) def = { type: 'ruins', x: spot.x, z: spot.z };
-    } else if (roll < 0.76) {
+    } else if (roll < 0.67) {
+      // Caves sit on mid-elevation slopes, set back from the shore.
+      const spot = this.findFlat(rng, centerX, centerZ, 12, 95);
+      if (spot && this.terrain.coastDistance(spot.x, spot.z) > 260) def = { type: 'cave', x: spot.x, z: spot.z };
+    } else if (roll < 0.78) {
       const spot = this.findFlat(rng, centerX, centerZ, 4, 70);
       if (spot) def = { type: 'village', x: spot.x, z: spot.z };
-    } else if (roll < 0.87) {
+    } else if (roll < 0.88) {
       const spot = this.findFlat(rng, centerX, centerZ, 10, 90);
       if (spot) def = { type: 'dungeon', x: spot.x, z: spot.z };
     } else if (roll < 0.94) {
@@ -1001,6 +1078,7 @@ export class Landmarks {
     if (def.type === 'dungeon') return n + ' Vault';
     if (def.type === 'volcano') return n + ' Peak';
     if (def.type === 'stacks') return n + ' Stacks';
+    if (def.type === 'cave') return n + ' Cavern';
     return n + ' Ruins';
   }
 
@@ -1147,6 +1225,7 @@ export class Landmarks {
       case 'village': info = buildVillage(group, this.terrain, def.x, def.z, rng, this.kit); break;
       case 'lighthouse': info = buildLighthouse(group, this.terrain, def.x, def.z, rng); break;
       case 'dungeon': info = buildDungeon(group, this.terrain, def.x, def.z, rng); break;
+      case 'cave': info = buildCave(group, this.terrain, def.x, def.z, rng); break;
       case 'worldtree': info = buildWorldTree(group, this.terrain, def.x, def.z, rng); break;
       case 'stacks': info = buildSeaStacks(group, this.terrain, def.x, def.z, rng); break;
       default: info = buildRuins(group, this.terrain, def.x, def.z, rng); break;
@@ -1210,6 +1289,7 @@ export class Landmarks {
       switch (inf.type) {
         case 'lighthouse': r = 4.2; h = 26; break;
         case 'dungeon': r = 8.5; h = 14; break;
+        case 'cave': r = 9.5; h = 11; break;
         case 'village': r = 6.5; h = 7; break;
         case 'ruins': r = 4.5; h = 7; break;
         case 'stacks': r = 9; h = 46; break;

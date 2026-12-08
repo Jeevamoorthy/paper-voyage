@@ -128,9 +128,14 @@ void main() {
     if (elev > 0.04) {
       vec2 auv = d.xz / max(0.18, d.y + 0.12) * 1.4 + vec2(uTime * 0.025, -uTime * 0.015);
       float cur = sin(auv.x * 3.2 + fbm2(auv * 1.6) * 4.5) * 0.5 + 0.5;
-      float band = smoothstep(0.55, 0.95, cur) * smoothstep(0.05, 0.32, elev) * (1.0 - smoothstep(0.55, 0.92, elev));
+      float band = smoothstep(0.5, 0.94, cur) * smoothstep(0.05, 0.3, elev) * (1.0 - smoothstep(0.6, 0.96, elev));
       vec3 aurCol = mix(vec3(0.12, 0.92, 0.56), vec3(0.45, 0.35, 0.98), fbm2(auv * 2.2 + 7.1));
-      col += aurCol * band * uNight * (1.0 - cd * 0.8) * 0.42;
+      // vertical curtain rays, like the real thing
+      float rays = 0.55 + 0.45 * sin(auv.x * 13.0 + fbm2(auv * 4.2) * 9.0);
+      float lower = smoothstep(0.08, 0.3, elev) * (1.0 - smoothstep(0.34, 0.62, elev))
+        * smoothstep(0.62, 0.9, sin(auv.x * 2.1 + fbm2(auv * 1.1) * 5.0) * 0.5 + 0.5);
+      col += aurCol * band * rays * uNight * (1.0 - cd * 0.75) * 1.05;
+      col += vec3(0.25, 0.95, 0.62) * lower * uNight * (1.0 - cd * 0.75) * 0.5;
     }
   }
 
@@ -147,6 +152,32 @@ void main() {
   #include <colorspace_fragment>
 }
 `;
+
+function makeMeteorTexture() {
+  const w = 256, h = 32;
+  const cv = document.createElement('canvas');
+  cv.width = w; cv.height = h;
+  const ctx = cv.getContext('2d');
+  const g = ctx.createLinearGradient(0, h / 2, w, h / 2);
+  g.addColorStop(0, 'rgba(255,255,255,0)');
+  g.addColorStop(0.72, 'rgba(210,232,255,0.55)');
+  g.addColorStop(0.95, 'rgba(255,255,255,1)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, w, h);
+  // soften the vertical edges into a teardrop
+  const mask = ctx.createLinearGradient(0, 0, 0, h);
+  mask.addColorStop(0, 'rgba(0,0,0,0)');
+  mask.addColorStop(0.5, 'rgba(0,0,0,1)');
+  mask.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.globalCompositeOperation = 'destination-in';
+  ctx.fillStyle = mask;
+  ctx.fillRect(0, 0, w, h);
+  ctx.globalCompositeOperation = 'source-over';
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
 
 export class Sky {
   constructor(scene, renderer, { lowEnd = false } = {}) {
@@ -196,17 +227,49 @@ export class Sky {
     this.mesh.renderOrder = -10;
     scene.add(this.mesh);
 
+    // Falling stars. Sprites ride in the sky shell and streak across on clear
+    // nights; they are cheap and never touch the scene light count.
+    this._meteorTex = makeMeteorTexture();
+    this.meteors = [];
+    for (let i = 0; i < 4; i++) {
+      const mat = new THREE.SpriteMaterial({
+        map: this._meteorTex,
+        color: 0xd8ecff,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        fog: false,
+      });
+      const sp = new THREE.Sprite(mat);
+      sp.visible = false;
+      sp.renderOrder = -9;
+      sp.scale.set(170, 20, 1);
+      scene.add(sp);
+      this.meteors.push({
+        sp,
+        timer: 5 + i * 8 + Math.random() * 12,
+        t: 1,
+        dur: 1.2,
+        start: new THREE.Vector3(),
+        dir: new THREE.Vector3(),
+        angle: 0,
+      });
+    }
+
     // Lights
     this.sun = new THREE.DirectionalLight(0xfff0d0, 2.6);
+    // IMPORTANT: never toggle castShadow at runtime. Doing so changes the
+    // NUM_DIR_LIGHT_SHADOWS define and recompiles every material in the world.
     this.sun.castShadow = !lowEnd;
     const smSize = lowEnd ? 512 : 1024;
     this.sun.shadow.mapSize.set(smSize, smSize);
-    this.sun.shadow.camera.left = -90;
-    this.sun.shadow.camera.right = 90;
-    this.sun.shadow.camera.top = 90;
-    this.sun.shadow.camera.bottom = -90;
+    this.sun.shadow.camera.left = -70;
+    this.sun.shadow.camera.right = 70;
+    this.sun.shadow.camera.top = 70;
+    this.sun.shadow.camera.bottom = -70;
     this.sun.shadow.camera.near = 1;
-    this.sun.shadow.camera.far = 420;
+    this.sun.shadow.camera.far = 320;
     this.sun.shadow.bias = -0.0006;
     this.sun.shadow.normalBias = 0.6;
     scene.add(this.sun);
@@ -256,6 +319,46 @@ export class Sky {
     this._envRT = nextRT;
     this.scene.environment = nextRT.texture;
     this.scene.environmentIntensity = 0.55;
+  }
+
+  _updateMeteors(dt, cameraPos, weather) {
+    const cloud = weather ? (weather.cloudCover || 0) : 0;
+    const visible = this.night > 0.35 && cloud < 0.62;
+    for (const m of this.meteors) {
+      if (m.t < 1) {
+        m.t = Math.min(1, m.t + dt / m.dur);
+        const p = m.t;
+        m.sp.position.copy(m.start).addScaledVector(m.dir, p * 760);
+        m.sp.material.opacity = Math.sin(Math.PI * p) * 0.95 * this.night * (1 - cloud * 0.7);
+        const sc = 1 - p * 0.35;
+        m.sp.scale.set(170 * sc, 20 * sc, 1);
+        m.sp.material.rotation = m.angle;
+        m.sp.visible = m.sp.material.opacity > 0.01;
+        if (m.t >= 1) {
+          m.sp.visible = false;
+          m.timer = 6 + Math.random() * 22;
+        }
+        continue;
+      }
+      m.sp.visible = false;
+      m.timer -= dt;
+      if (m.timer > 0 || !visible) continue;
+      const theta = Math.random() * Math.PI * 2;
+      const elev = 0.35 + Math.random() * 0.4;
+      m.start.set(
+        Math.cos(theta) * Math.cos(elev),
+        Math.sin(elev),
+        Math.sin(theta) * Math.cos(elev)
+      ).multiplyScalar(2450).add(cameraPos);
+      const across = theta + 1.15 + Math.random() * 0.5;
+      m.dir.set(Math.cos(across) * 0.82, -0.72 - Math.random() * 0.2, Math.sin(across) * 0.82).normalize();
+      // screen-space tilt is approximate: the camera yaw is unknown here, but
+      // a shallow diagonal streak reads correctly from any heading.
+      m.angle = -0.35 - Math.random() * 0.4;
+      m.t = 0;
+      m.dur = 0.9 + Math.random() * 0.6;
+      m.sp.visible = true;
+    }
   }
 
   get hours() { return this.timeOfDay; }
@@ -321,6 +424,7 @@ export class Sky {
     u.uFogAmount.value = 0.12 + foggy * 0.7;
 
     this.mesh.position.copy(cameraPos);
+    this._updateMeteors(dt, cameraPos, weather);
 
     // sun light follows the player for tight shadows
     this.sun.position.copy(cameraPos).addScaledVector(this.sunDir, 220);
@@ -337,7 +441,7 @@ export class Sky {
     this.sun.target.updateMatrixWorld();
     this.sun.intensity = (0.12 + sunStrength * 2.9) * stormDim + moonStrength * 0.62 * (1 - storm * 0.5);
     this.sun.color.copy(this.sunColor).lerp(new THREE.Color('#9fb6e8'), this.night * 0.85);
-    this.sun.castShadow = sunStrength > 0.05 || moonStrength > 0.25;
+    // castShadow is fixed at construction to avoid mid-flight shader rebuilds
 
     this.hemi.intensity = (0.22 + day * 0.66) * (1 - storm * 0.3 - snow * 0.15);
     this.hemi.color.copy(this.zenith).lerp(new THREE.Color('#ffffff'), 0.3 + day * 0.1);

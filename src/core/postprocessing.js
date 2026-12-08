@@ -7,42 +7,42 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 export const QUALITY_PRESETS = {
   low: {
     label: 'Low',
-    pixelRatioCap: 1.0,
+    pixelRatioCap: 0.8,
     bloom: false,
     shadows: false,
-    scatterScale: 0.35,
-    grassScale: 0.25,
-    iblInterval: 10.0,
+    scatterScale: 0.3,
+    grassScale: 0.22,
+    iblInterval: 12.0,
   },
   medium: {
     label: 'Medium',
-    pixelRatioCap: 1.25,
+    pixelRatioCap: 1.0,
     bloom: false,
     bloomStrength: 0.22,
     shadows: true,
-    scatterScale: 0.75,
-    grassScale: 0.65,
+    scatterScale: 0.62,
+    grassScale: 0.85,
     iblInterval: 20.0,
   },
   high: {
     label: 'High',
-    pixelRatioCap: 1.5,
+    pixelRatioCap: 1.25,
     bloom: true,
     bloomStrength: 0.34,
     shadows: true,
-    scatterScale: 1.0,
+    scatterScale: 0.9,
     grassScale: 1.0,
-    iblInterval: 2.0,
+    iblInterval: 4.0,
   },
   ultra: {
     label: 'Ultra',
-    pixelRatioCap: 1.75,
+    pixelRatioCap: 1.5,
     bloom: true,
     bloomStrength: 0.42,
     shadows: true,
-    scatterScale: 1.35,
-    grassScale: 1.35,
-    iblInterval: 1.0,
+    scatterScale: 1.15,
+    grassScale: 1.2,
+    iblInterval: 2.0,
   },
 };
 
@@ -57,6 +57,10 @@ export class PostFX {
     this.renderPass = null;
     this.bloomPass = null;
     this.outputPass = null;
+    // Dynamic resolution multiplier (1 = preset cap). The main loop lowers
+    // this when frame time rises, the cheapest way to recover GPU headroom.
+    this.renderScale = 1;
+    this.allowAdaptive = true;
   }
 
   _ensureComposer() {
@@ -82,11 +86,23 @@ export class PostFX {
     this.outputPass = null;
   }
 
+  _applySize(w = window.innerWidth, h = window.innerHeight) {
+    const cap = this.preset.pixelRatioCap;
+    const pr = Math.max(0.5, Math.min(window.devicePixelRatio || 1, cap) * this.renderScale);
+    this.renderer.setPixelRatio(pr);
+    this.renderer.setSize(w, h, false);
+    if (this.composer) {
+      this.composer.setPixelRatio(pr);
+      this.composer.setSize(w, h);
+      if (this.bloomPass) this.bloomPass.setSize(w, h);
+    }
+  }
+
   setQuality(name) {
     const p = QUALITY_PRESETS[name] || QUALITY_PRESETS.medium;
     this.quality = name;
     this.preset = p;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, p.pixelRatioCap));
+    this.renderScale = 1;
     this.renderer.shadowMap.enabled = p.shadows;
     if (p.bloom) {
       this._ensureComposer();
@@ -95,18 +111,18 @@ export class PostFX {
     } else {
       this._disposeComposer();
     }
-    this.resize(window.innerWidth, window.innerHeight);
+    this._applySize();
+  }
+
+  setRenderScale(scale) {
+    const s = Math.max(0.5, Math.min(1, scale));
+    if (Math.abs(s - this.renderScale) < 0.02) return;
+    this.renderScale = s;
+    this._applySize();
   }
 
   resize(w, h) {
-    const pr = Math.min(window.devicePixelRatio || 1, this.preset.pixelRatioCap);
-    this.renderer.setPixelRatio(pr);
-    this.renderer.setSize(w, h);
-    if (this.composer) {
-      this.composer.setPixelRatio(pr);
-      this.composer.setSize(w, h);
-      this.bloomPass.setSize(w, h);
-    }
+    this._applySize(w, h);
   }
 
   render(nightFactor = 0, boostFactor = 0) {

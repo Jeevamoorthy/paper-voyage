@@ -136,7 +136,7 @@ function makeFrond(len = 3.1, width = 0.9, droop = 0.9, segs = 5) {
 }
 
 function makePalmFrondTexture() {
-  const w = 128, h = 256;
+  const w = 192, h = 384;
   const cv = document.createElement('canvas');
   cv.width = w; cv.height = h;
   const ctx = cv.getContext('2d');
@@ -145,37 +145,43 @@ function makePalmFrondTexture() {
     let s = 0x5eed1234;
     return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
   })();
-  // leaflets: pairs sweeping up toward the tip (canvas top = frond tip)
-  for (let i = 0; i < 46; i++) {
-    const t = i / 46;
-    const y = h - 8 - t * (h - 22);
-    const spread = Math.sin(Math.min(1, t * 1.12) * Math.PI * 0.92) * (w * 0.47);
-    const rise = 16 + (1 - t) * 10;
-    const g = 128 + rnd() * 74;
-    const r = 40 + rnd() * 42;
-    const b = 28 + rnd() * 34;
-    ctx.strokeStyle = `rgba(${r | 0},${g | 0},${b | 0},${0.78 + rnd() * 0.22})`;
-    ctx.lineWidth = 1.6 + rnd() * 2.2;
-    ctx.lineCap = 'round';
+  // Leaflets are filled tapering blades, not hairlines: thin strokes made the
+  // card read as a dried fern instead of a palm frond.
+  const pairs = 54;
+  for (let i = 0; i < pairs; i++) {
+    const t = i / pairs;
+    const y = h - 6 - t * (h - 16);
+    const spread = Math.sin(Math.min(1, t * 1.06) * Math.PI * 0.94) * (w * 0.48);
+    const rise = 12 + (1 - t) * 16;
+    const g = 122 + rnd() * 62;
+    const r = 34 + rnd() * 40;
+    const b = 26 + rnd() * 30;
+    ctx.fillStyle = `rgba(${r | 0},${g | 0},${b | 0},${0.92 + rnd() * 0.08})`;
     for (const sgn of [-1, 1]) {
       const tipX = w * 0.5 + sgn * spread;
       const tipY = y - rise;
+      const mx = w * 0.5 + sgn * spread * 0.45;
+      const my = y - rise * 0.35;
+      const baseW = 2.2 + (1 - t) * 1.6;
       ctx.beginPath();
-      ctx.moveTo(w * 0.5, y);
-      ctx.quadraticCurveTo(w * 0.5 + sgn * spread * 0.55, y - rise * 0.35, tipX, tipY);
-      ctx.stroke();
+      ctx.moveTo(w * 0.5, y - baseW);
+      ctx.quadraticCurveTo(mx, my - baseW * 0.7, tipX, tipY);
+      ctx.quadraticCurveTo(mx, my + baseW * 0.5, w * 0.5, y + baseW);
+      ctx.closePath();
+      ctx.fill();
     }
   }
   // central rib
   const rib = ctx.createLinearGradient(0, h, 0, 0);
-  rib.addColorStop(0, 'rgba(96,74,42,1)');
-  rib.addColorStop(0.7, 'rgba(112,92,52,1)');
-  rib.addColorStop(1, 'rgba(86,96,44,1)');
+  rib.addColorStop(0, 'rgba(104,80,46,1)');
+  rib.addColorStop(0.72, 'rgba(120,100,58,1)');
+  rib.addColorStop(1, 'rgba(92,104,48,1)');
   ctx.strokeStyle = rib;
-  ctx.lineWidth = 3.2;
+  ctx.lineWidth = 4.2;
+  ctx.lineCap = 'round';
   ctx.beginPath();
   ctx.moveTo(w * 0.5, h);
-  ctx.lineTo(w * 0.5, 10);
+  ctx.quadraticCurveTo(w * 0.5 + 3, h * 0.5, w * 0.5, 8);
   ctx.stroke();
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -211,10 +217,10 @@ function makePalmParts() {
   // ---- fronds: curved alpha cards -----------------------------------------
   const fronds = [];
   const segs = 5;
-  for (let f = 0; f < 11; f++) {
-    const a = (f / 11) * Math.PI * 2 + (f % 2) * 0.18;
-    const len = 2.75 + (f % 3) * 0.38;
-    const droop = 1.35 + (f % 4) * 0.16;
+  for (let f = 0; f < 14; f++) {
+    const a = (f / 14) * Math.PI * 2 + (f % 2) * 0.22;
+    const len = 2.55 + (f % 4) * 0.34;
+    const droop = 1.15 + (f % 5) * 0.19;
     const pos = [], uv = [], idx = [];
     let v = 0;
     for (let i = 0; i <= segs; i++) {
@@ -508,6 +514,9 @@ const TREE_TYPES = {
   snowPine: { geo: null, scale: [1.1, 2.2], colR: 0.36 },
   broadleaf: { geo: null, scale: [1.4, 2.9], colR: 0.55 },
   autumnTree: { geo: null, scale: [1.4, 2.6], colR: 0.5 },
+  golden: { geo: null, scale: [1.3, 2.6], colR: 0.5 },
+  sakura: { geo: null, scale: [1.2, 2.3], colR: 0.45 },
+  copper: { geo: null, scale: [1.3, 2.5], colR: 0.5 },
   giant: { geo: null, scale: [1.7, 2.6], colR: 1.25 },
   palm: { geo: null, scale: [1.0, 2.0], colR: 0.4 },
   cactus: { geo: null, scale: [0.9, 1.8], colR: 0.55 },
@@ -537,7 +546,7 @@ const TREE_TYPES = {
 };
 
 const SCATTER_CFG = {
-  [BIOMES.BEACH]: { trees: 28, grass: 0.12, flowers: 0.04, ferns: 0, rocks: 0.55 },
+  [BIOMES.BEACH]: { trees: 92, grass: 0.18, flowers: 0.12, ferns: 0.2, rocks: 1.0 },
   [BIOMES.DESERT]: { trees: 36, grass: 0.16, flowers: 0.03, ferns: 0, rocks: 0.75 },
   [BIOMES.GRASSLAND]: { trees: 54, grass: 1.0, flowers: 0.75, ferns: 0.15, rocks: 0.45 },
   [BIOMES.FOREST]: { trees: 145, grass: 1.0, flowers: 0.25, ferns: 0.55, rocks: 0.4 },
@@ -549,7 +558,7 @@ const SCATTER_CFG = {
   [BIOMES.OCEAN]: { trees: 14, grass: 0, flowers: 0, ferns: 0, rocks: 0.15 },
 };
 
-const GRASS_BIOMES = new Set([BIOMES.GRASSLAND, BIOMES.FOREST, BIOMES.JUNGLE, BIOMES.TUNDRA, BIOMES.SWAMP, BIOMES.ROCK, BIOMES.DESERT, BIOMES.SNOW]);
+const GRASS_BIOMES = new Set([BIOMES.BEACH, BIOMES.GRASSLAND, BIOMES.FOREST, BIOMES.JUNGLE, BIOMES.TUNDRA, BIOMES.SWAMP, BIOMES.ROCK, BIOMES.DESERT, BIOMES.SNOW]);
 
 const FLOWER_COLORS = ['#f2e9c9', '#f2b25c', '#e5657a', '#b58ada', '#f0d54f', '#e8834d'];
 
@@ -557,10 +566,15 @@ function pickTree(biome, rng) {
   const r = rng();
   switch (biome) {
     case BIOMES.FOREST:
-      if (r < 0.48) return 'pine';
-      if (r < 0.78) return 'broadleaf';
-      if (r < 0.86) return 'autumnTree';
-      if (r < 0.92) return 'phMoss';
+      // Mixed temperate woodland: dark conifers against yellow, copper and
+      // pink canopies. The colour break is what makes the treeline read.
+      if (r < 0.34) return 'pine';
+      if (r < 0.54) return 'broadleaf';
+      if (r < 0.67) return 'golden';
+      if (r < 0.76) return 'sakura';
+      if (r < 0.85) return 'copper';
+      if (r < 0.9) return 'autumnTree';
+      if (r < 0.95) return 'phMoss';
       return 'bush';
     case BIOMES.JUNGLE:
       if (r < 0.22) return 'giant';
@@ -571,18 +585,26 @@ function pickTree(biome, rng) {
       if (r < 0.95) return 'bioFern';
       return 'fern';
     case BIOMES.GRASSLAND:
-      if (r < 0.36) return 'broadleaf';
-      if (r < 0.48) return 'pine';
-      if (r < 0.68) return 'bush';
+      if (r < 0.28) return 'broadleaf';
+      if (r < 0.38) return 'pine';
+      if (r < 0.46) return 'golden';
+      if (r < 0.53) return 'sakura';
+      if (r < 0.7) return 'bush';
       if (r < 0.82) return 'fern';
       if (r < 0.89) return 'phGazania';
       if (r < 0.95) return 'phUrsinia';
       return 'rock';
     case BIOMES.BEACH:
-      if (r < 0.74) return 'palm';
-      if (r < 0.88) return 'rock';
-      if (r < 0.94) return 'phIceplant';
-      return rng() < 0.45 ? 'log' : 'rock';
+      // Coconut groves are the signature of a tropical shore, with storm-washed
+      // rocks, low vines and only the occasional bleached driftwood log.
+      if (r < 0.4) return 'palm';
+      if (r < 0.54) return 'rock';
+      if (r < 0.556) return 'log';       // rare driftwood (was 16%)
+      if (r < 0.7) return 'phIceplant';  // beach morning-glory / vines
+      if (r < 0.8) return 'bush';
+      if (r < 0.88) return 'fern';
+      if (r < 0.94) return 'broadleaf';  // salt-tolerant coastal trees
+      return 'palm';
     case BIOMES.DESERT:
       if (r < 0.36) return 'cactus';
       if (r < 0.56) return 'agave';
@@ -618,22 +640,38 @@ function pickTree(biome, rng) {
 
 // GLB/glTF model for each procedural type (falls back to procedural geometry
 // when the packs are unavailable). Target height is in metres.
+// Per-type canopy tints. Multiplied into the leaf material only, so trunks and
+// branches keep their natural bark colour.
+const LEAF_TINTS = {
+  golden: [1.42, 1.06, 0.34],
+  sakura: [1.34, 0.66, 0.84],
+  copper: [1.3, 0.7, 0.44],
+};
+
 const MODEL_MAP = {
   pine: ['Pine_1', 12],
   snowPine: ['Pine_4', 13],
   broadleaf: ['CommonTree_1', 10],
   autumnTree: ['CommonTree_5', 9.5],
+  // Same low-poly canopies, tinted per-instance on the leaf parts only.
+  golden: ['CommonTree_1', 11],
+  sakura: ['CommonTree_1', 8.5],
+  copper: ['CommonTree_5', 10.5],
   giant: ['CommonTree_3', 24],
   dead: ['DeadTree_1', 10],
   bush: ['Bush_Common_Flowers', 1.8],
-  fern: ['fern_02', 1.7],
+  // Fern_1 (288 tris) instead of the Poly Haven fern_02 (6,232 tris): the
+  // difference is invisible at scatter scale but it used to cost ~311k
+  // triangles per chunk at 50 ferns.
+  fern: ['Fern_1', 1.4],
   rock: ['Rock_Medium_1', 2.8],
   log: ['dead_tree_trunk', 3.4],
-  phRock: ['coast_rocks_01', 3.2],
+  phRock: ['Rock_Medium_3', 2.6],
   phMoss: ['moss_01', 1.3],
-  phGazania: ['flower_gazania', 1.1],
-  phUrsinia: ['flower_ursinia', 1.1],
-  phIceplant: ['crystalline_iceplant', 1.2],
+  // Flower_3_Group (755 tris) replaces the 14k–17k Poly Haven flower scans.
+  phGazania: ['Flower_3_Group', 1.0],
+  phUrsinia: ['Flower_3_Group', 1.05],
+  phIceplant: ['Plant_1_Big', 1.1],
   phDeadTrunk: ['dead_tree_trunk_02', 3.8],
   bioMushroom: ['BioMushroom_Cluster', 2.2],
   bioFern: ['BioFern_Glow', 1.9],
@@ -686,6 +724,7 @@ export class Scatter {
     this.playerPosUniform = { value: new THREE.Vector3() };
     this.scatterScale = 1.0;
     this.grassScale = 1.0;
+    this.viewMul = 1.0;
     this.nightFactor = 0;
     this.bioMats = [];
     this.foliageMat.onBeforeCompile = (shader) => {
@@ -848,7 +887,7 @@ export class Scatter {
           if (mat.map && !mat.userData?.isBioluminescent) mat.color.setRGB(1, 1, 1);
           this.barkMats.push(mat);
         }
-        return { geo, mat };
+        return { geo, mat, leaf };
       });
       this.modelDefs[type] = { parts };
       TREE_TYPES[type].modelScale = 1 / m.height;
@@ -945,16 +984,20 @@ export class Scatter {
     const seasonWinter = this.terrain.winter || 0;
 
     // ---- trees, rocks, logs, coral & icebergs -------------------------------
-    const maxProps = Math.floor(110 * this.scatterScale);
-    const attempts = Math.floor(680 * this.scatterScale);
+    // With the low-poly models below (a tree is 3–6k triangles, a fern 288) the
+    // cap can stay high enough for a real forest without blowing the budget.
+    const maxProps = Math.floor(96 * this.scatterScale);
+    const attempts = Math.floor(560 * this.scatterScale);
     for (let i = 0; i < attempts && treeCount < maxProps; i++) {
       const x = ox + rng() * cs;
       const z = oz + rng() * cs;
       const h = this.cm.sampleHeight(chunk, x, z);
       if (this._inVolcano(x, z)) continue;
+      // Keep trunks, bushes and logs out of rivers, ponds and waterfalls.
+      if (this.cm.sampleRiver(chunk, x, z) > 0.26) continue;
 
       // Underwater coral in shallow turquoise waters, icebergs in cold seas
-      if (h < 1.6) {
+      if (h < 0.55) {
         if (h > -6.5 && h < -1.5 && this.modelDefs.coral && rng() < 0.07) {
           const s = 0.8 + rng() * 1.4;
           this._q.setFromAxisAngle(this._yAxis, rng() * Math.PI * 2);
@@ -976,6 +1019,9 @@ export class Scatter {
 
       // Keep coastal trails/roads clear for Forza-style driving
       if (this.terrain.roadFactor(x, z, h) > 0.32) continue;
+      // Mountain mud switchbacks and cultivated fields are kept clear.
+      if (h > 52 && this.terrain.mountainRoadFactor(x, z, h) > 0.3) continue;
+      if (this.terrain.farmAt(x, z, h) > 0.3) continue;
 
       const biome = this.terrain.biomeAt(x, z, h);
       const cfg = SCATTER_CFG[biome];
@@ -988,6 +1034,9 @@ export class Scatter {
 
       let type = pickTree(biome, rng);
       if (!type) continue;
+      // Low-memory mode has no GLB models; keep any model-only type from
+      // reaching InstancedMesh(null).
+      if (!this.modelDefs[type] && !TREE_TYPES[type].geo) type = 'broadleaf';
       // Semi-arid fringe: as moisture drops toward the desert, broadleaf trees
       // give way to scrub so no green forest crowd grows on the sand.
       if (biome === BIOMES.GRASSLAND || biome === BIOMES.FOREST || biome === BIOMES.JUNGLE) {
@@ -1007,6 +1056,8 @@ export class Scatter {
       let s;
       if (def.modelScale) s = def.modelTarget * (0.74 + rng() * 0.52) * def.modelScale;
       else s = def.scale[0] + rng() * (def.scale[1] - def.scale[0]);
+      // Coconut groves mix seedlings, mid palms and very tall mature trees.
+      if (type === 'palm') s *= 0.55 + rng() * 1.3;
       this._q.setFromAxisAngle(this._yAxis, rng() * Math.PI * 2);
       // Sink rocks & logs proportional to slope so they never float on hillsides
       const slopeSink = (1 - ny) * 2.2;
@@ -1026,8 +1077,11 @@ export class Scatter {
     }
 
     // ---- grass -------------------------------------------------------------
-    const maxGrass = Math.floor(2400 * this.grassScale);
-    const grassAttempts = Math.floor(3400 * this.grassScale);
+    // Grass cards are only 6 triangles each, so density is cheap; the real cost
+    // is alpha overdraw, which the tighter grass view distance in update()
+    // controls.
+    const maxGrass = Math.floor(14000 * this.grassScale);
+    const grassAttempts = Math.floor(18000 * this.grassScale);
     for (let i = 0; i < grassAttempts && grassMats.length < maxGrass; i++) {
       const x = ox + rng() * cs;
       const z = oz + rng() * cs;
@@ -1035,22 +1089,32 @@ export class Scatter {
       if (h < 1.6) continue;
       if (this.cm.sampleNormalY(chunk, x, z) < 0.72) continue;
       if (this._inVolcano(x, z)) continue;
+      if (this.cm.sampleRiver(chunk, x, z) > 0.3) continue;
       if (this.terrain.roadFactor(x, z, h) > 0.45) continue;
       const biome = this.terrain.biomeAt(x, z, h);
       if (!GRASS_BIOMES.has(biome)) continue;
       const cfg = SCATTER_CFG[biome];
       const clump = this.terrain.nDetail.noise2D(x * 0.045, z * 0.045) * 0.5 + 0.5;
-      if (rng() > cfg.grass * (0.35 + clump * 1.1)) continue;
-      const s = 0.85 + rng() * 1.15;
+      const farm = this.terrain.farmAt(x, z, h);
+      if (farm > 0.3) {
+        // crop rows: dense, tall and golden instead of the natural meadow mix
+        if (rng() > 0.82 + farm * 0.14) continue;
+      } else if (rng() > cfg.grass * (0.35 + clump * 1.1)) continue;
+      // A clump card is 1.15 m tall: keep the final tuft at roughly knee height
+      // (0.45–0.95 m) so meadows read as grass instead of waist-high reeds.
+      const tall = farm > 0.3;
+      const s = (tall ? 0.85 : 0.4) + rng() * (tall ? 0.5 : 0.32);
       this._q.setFromAxisAngle(this._yAxis, rng() * Math.PI * 2);
-      this._v.set(x, h - 0.05, z);
-      this._s.set(s * 1.15, s * (1.05 + rng() * 0.75), s * 1.15);
+      this._v.set(x, h - 0.04, z);
+      this._s.set(s * 2.15, s * (0.95 + rng() * 0.55), s * 2.15);
       grassMats.push(new THREE.Matrix4().compose(this._v, this._q, this._s));
       let tint;
-      if (biome === BIOMES.SWAMP) tint = [0.72, 0.9, 0.58];
+      if (farm > 0.3) tint = [2.15 + rng() * 0.25, 1.72 + rng() * 0.2, 0.5 + rng() * 0.18];
+      else if (biome === BIOMES.SWAMP) tint = [0.72, 0.9, 0.58];
       else if (biome === BIOMES.TUNDRA) tint = [0.82, 0.88, 0.72];
       else if (biome === BIOMES.ROCK) tint = [0.78, 0.84, 0.66];
       else if (biome === BIOMES.DESERT) tint = [1.32 + rng() * 0.14, 1.02 + rng() * 0.1, 0.56 + rng() * 0.1];
+      else if (biome === BIOMES.BEACH) tint = [1.18 + rng() * 0.14, 1.08 + rng() * 0.12, 0.66 + rng() * 0.12];
       else if (biome === BIOMES.SNOW) tint = [0.92, 0.97, 1.0];
       else {
         const moist = this.terrain.moistureAt(x, z, h);
@@ -1071,6 +1135,7 @@ export class Scatter {
       const h = this.cm.sampleHeight(chunk, x, z);
       if (h < 1.4 || this.cm.sampleNormalY(chunk, x, z) < 0.72) continue;
       if (this._inVolcano(x, z)) continue;
+      if (this.cm.sampleRiver(chunk, x, z) > 0.24) continue;
       const biome = this.terrain.biomeAt(x, z, h);
       const cfg = SCATTER_CFG[biome];
       if (!cfg || !cfg.flowers) continue;
@@ -1090,6 +1155,7 @@ export class Scatter {
       const h = this.cm.sampleHeight(chunk, x, z);
       if (h < 1.2 || this.cm.sampleNormalY(chunk, x, z) < 0.70) continue;
       if (this._inVolcano(x, z)) continue;
+      if (this.cm.sampleRiver(chunk, x, z) > 0.24) continue;
       const biome = this.terrain.biomeAt(x, z, h);
       const cfg = SCATTER_CFG[biome];
       if (!cfg) continue;
@@ -1131,13 +1197,18 @@ export class Scatter {
       const md = this.modelDefs[t];
       if (md) {
         const list = [];
+        const tint = LEAF_TINTS[t];
         for (const part of md.parts) {
           const im = new THREE.InstancedMesh(part.geo, part.mat, mats.length);
           im.castShadow = shadow;
           im.receiveShadow = true;
           for (let i = 0; i < mats.length; i++) {
             im.setMatrixAt(i, mats[i]);
-            im.setColorAt(i, colors[i]);
+            if (tint && part.leaf) {
+              im.setColorAt(i, col.copy(colors[i]).multiply(new THREE.Color(tint[0], tint[1], tint[2])));
+            } else {
+              im.setColorAt(i, colors[i]);
+            }
           }
           im.instanceMatrix.needsUpdate = true;
           if (im.instanceColor) im.instanceColor.needsUpdate = true;
@@ -1283,13 +1354,20 @@ export class Scatter {
     if (terrain) this.setSeason(terrain);
     const cs = this.cm.chunkSize;
     const px = playerPos.x / cs, pz = playerPos.z / cs;
+    // View-distance scaling lets the adaptive perf controller pull props in
+    // without rebuilding a single chunk.
+    const vm2 = this.viewMul * this.viewMul;
     for (const rec of this.records.values()) {
       const dx = rec.chunk.cx + 0.5 - px;
       const dz = rec.chunk.cz + 0.5 - pz;
       const d2 = dx * dx + dz * dz;
-      if (rec.grass) rec.grass.visible = d2 < 10;
-      if (rec.flowers) rec.flowers.visible = d2 < 18;
-      const showTrees = d2 < 26;
+      // NOTE: d2 is measured in chunks (160 m), so a limit of 6.5 means trees
+      // fade out at about 410 m — beyond that they are hidden by terrain and
+      // fog anyway, but they used to be drawn out past 590 m, which is what put
+      // millions of unnecessary triangles on screen.
+      if (rec.grass) rec.grass.visible = d2 < 1.6 * vm2;
+      if (rec.flowers) rec.flowers.visible = d2 < 10 * vm2;
+      const showTrees = d2 < 6.5 * vm2;
       for (const m of rec.treeList) m.visible = showTrees;
     }
   }

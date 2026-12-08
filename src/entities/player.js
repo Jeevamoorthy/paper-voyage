@@ -210,6 +210,7 @@ class Contrail {
   constructor(scene) {
     this.max = 48;
     this.points = [];
+    this._pool = [];
     this.timer = 0;
     const maxVerts = this.max * 2;
     this.geo = new THREE.BufferGeometry();
@@ -241,13 +242,23 @@ class Contrail {
     }
     this.mesh.visible = true;
     this.timer -= dt;
-    for (const p of this.points) p.age += dt;
+    // age + recycle in place (no per-frame array allocation)
+    for (let i = this.points.length - 1; i >= 0; i--) {
+      const p = this.points[i];
+      p.age += dt;
+      if (p.age >= 1.2) {
+        this.points.splice(i, 1);
+        this._pool.push(p);
+      }
+    }
     if (this.timer <= 0 && speed > 10) {
       this.timer = 0.035;
-      this.points.push({ p1: p1.clone(), p2: p2.clone(), age: 0 });
-      if (this.points.length > this.max) this.points.shift();
+      let p = this._pool.pop();
+      if (!p) p = { p1: new THREE.Vector3(), p2: new THREE.Vector3(), age: 0 };
+      p.p1.copy(p1); p.p2.copy(p2); p.age = 0;
+      this.points.push(p);
+      if (this.points.length > this.max) this._pool.push(this.points.shift());
     }
-    this.points = this.points.filter((p) => p.age < 1.2);
     const n = this.points.length;
     if (n < 2) { this.mesh.visible = false; return; }
     for (let i = 0; i < n; i++) {
@@ -266,7 +277,6 @@ class Contrail {
     this.geo.setDrawRange(0, (n - 1) * 6);
     this.geo.attributes.position.needsUpdate = true;
     this.geo.attributes.color.needsUpdate = true;
-    this.geo.computeBoundingSphere();
   }
 }
 
@@ -290,6 +300,7 @@ class Wake {
   constructor(scene) {
     this.max = 64;
     this.points = [];
+    this._pool = [];
     this.timer = 0;
     const maxVerts = this.max * 2;
     this.geo = new THREE.BufferGeometry();
@@ -315,19 +326,32 @@ class Wake {
   }
 
   push(x, z, y, width) {
-    this.points.push({ x, z, y, width, age: 0 });
-    if (this.points.length > this.max) this.points.shift();
+    let p = this._pool.pop();
+    if (!p) p = { x: 0, z: 0, y: 0, width: 0, age: 0 };
+    p.x = x; p.z = z; p.y = y; p.width = width; p.age = 0;
+    this.points.push(p);
+    if (this.points.length > this.max) this._pool.push(this.points.shift());
   }
 
   update(dt, playerPos, heading, speed, ocean, mode) {
     if (mode !== 'boat' || speed < 2.2) {
       this.mesh.visible = false;
-      this.points.length = 0;
+      if (this.points.length) {
+        for (const p of this.points) this._pool.push(p);
+        this.points.length = 0;
+      }
       return;
     }
     this.mesh.visible = true;
     this.timer -= dt;
-    for (const p of this.points) p.age += dt;
+    for (let i = this.points.length - 1; i >= 0; i--) {
+      const p = this.points[i];
+      p.age += dt;
+      if (p.age >= 2.6) {
+        this.points.splice(i, 1);
+        this._pool.push(p);
+      }
+    }
     if (this.timer <= 0) {
       this.timer = 0.05;
       const fx = Math.sin(heading), fz = Math.cos(heading);
@@ -336,8 +360,6 @@ class Wake {
       const s = ocean.sample(bx, bz, this.scratch);
       this.push(bx, bz, s.height + 0.04, 0.16 + speed * 0.022);
     }
-    // cull old
-    this.points = this.points.filter((p) => p.age < 2.6);
     const n = this.points.length;
     if (n < 2) { this.mesh.visible = false; return; }
     const dirX = Math.sin(heading), dirZ = Math.cos(heading);
@@ -359,7 +381,6 @@ class Wake {
     this.geo.setDrawRange(0, (n - 1) * 6);
     this.geo.attributes.position.needsUpdate = true;
     this.geo.attributes.color.needsUpdate = true;
-    this.geo.computeBoundingSphere();
   }
 }
 
@@ -422,8 +443,7 @@ export class Player {
     this.root.add(this.plane);
 
     this.mode = 'boat';
-    this.car.visible = false;
-    this.plane.visible = false;
+    this._bindModels();
 
     this.position = new THREE.Vector3(0, 0, 0);
     this.heading = 0;
@@ -455,10 +475,17 @@ export class Player {
 
     this._qYaw = new THREE.Quaternion();
     this._qTilt = new THREE.Quaternion();
+    this._qPitch = new THREE.Quaternion();
+    this._qRoll = new THREE.Quaternion();
+    this._leanQ = new THREE.Quaternion();
     this._q = new THREE.Quaternion();
+    this._axisX = new THREE.Vector3(1, 0, 0);
+    this._axisZ = new THREE.Vector3(0, 0, 1);
     this._wave = { height: 0, nx: 0, ny: 1, nz: 0 };
     this._normal = new THREE.Vector3();
     this._up = new THREE.Vector3();
+    this._cEndL = new THREE.Vector3();
+    this._cEndR = new THREE.Vector3();
 
     // switch flash ring
     const ringGeo = new THREE.RingGeometry(0.8, 1.05, 32);
@@ -525,6 +552,66 @@ export class Player {
   get speedKmh() { return Math.abs(this.speed) * 3.6; }
   get isBoat() { return this.mode === 'boat'; }
 
+  // ---------------------------------------------------------------------
+  // Vehicle switching without shader recompiles
+  //
+  // Three.js bakes the *number* of scene lights into every material shader.
+  // The old code hid whole vehicle groups, which hid their Point/Spot lights,
+  // so every boat<->car<->plane swap changed the light count and forced a
+  // full-scene shader rebuild — the long freeze while transforming.
+  //
+  // Now every vehicle group (and its light) stays in the scene forever; only
+  // the meshes are hidden. The light count never changes, so switching is
+  // just a couple of boolean writes and a tiny scale animation.
+  // ---------------------------------------------------------------------
+  _bindModels() {
+    this._models = {
+      boat: [this.boat, 1],
+      car: [this.car, 1.85],
+      plane: [this.plane, 1.35],
+    };
+    for (const key in this._models) {
+      const m = this._models[key][0];
+      m.visible = true;
+      const meshes = [];
+      m.traverse((o) => { if (o.isMesh) meshes.push(o); });
+      m.userData.meshes = meshes;
+      // inactive lights keep contributing to the shader light count but emit nothing
+      if (m.userData.nightLight) m.userData.nightLight.intensity = 0;
+    }
+    this._setActiveModel(this.mode);
+  }
+
+  _showMeshes(model, on) {
+    const list = model.userData.meshes;
+    if (!list) return;
+    for (let i = 0; i < list.length; i++) list[i].visible = on;
+  }
+
+  _setActiveModel(mode, prev = null) {
+    if (!this._models) return;
+    for (const key in this._models) {
+      const m = this._models[key][0];
+      m.visible = true; // keep child lights active so the shader light count is stable
+      this._showMeshes(m, key === mode || key === prev);
+      m.scale.setScalar(this._models[key][1]);
+    }
+  }
+
+  // used by the loading screen: compile every vehicle mesh + light combination once
+  showAllForCompile() {
+    if (!this._models) return;
+    for (const key in this._models) {
+      const m = this._models[key][0];
+      m.visible = true;
+      this._showMeshes(m, true);
+      m.scale.setScalar(this._models[key][1]);
+    }
+  }
+
+  applySwitchVisibility() { this._setActiveModel(this.mode, this._prevMode); }
+
+
   switchMode(mode, silent = false) {
     if (this.mode === mode) return;
     this._prevMode = this.mode;
@@ -557,9 +644,9 @@ export class Player {
     const mode = h > -0.55 ? 'car' : 'boat';
     this.position.set(x, h, z);
     this.mode = mode;
-    this.boat.visible = mode === 'boat';
-    this.car.visible = mode === 'car';
-    this.plane.visible = false;
+    this._prevMode = null;
+    this.switchAnim = 1;
+    this._setActiveModel(mode);
     this.speed = 0;
     this.vy = 0;
     this.pitch = 0;
@@ -828,9 +915,9 @@ export class Player {
     if (this.mode === 'plane') {
       this.root.position.copy(this.position);
       this._qYaw.setFromAxisAngle(UP, this.heading);
-      const qPitch = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -this.pitch);
-      const qRoll = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -this.roll);
-      this._q.copy(this._qYaw).multiply(qPitch).multiply(qRoll);
+      this._qPitch.setFromAxisAngle(this._axisX, -this.pitch);
+      this._qRoll.setFromAxisAngle(this._axisZ, -this.roll);
+      this._q.copy(this._qYaw).multiply(this._qPitch).multiply(this._qRoll);
       this.root.quaternion.slerp(this._q, 1 - Math.exp(-dt * 9));
 
       // Subtle wing flex under speed & bank
@@ -860,12 +947,12 @@ export class Player {
       this._q.copy(this._qTilt).multiply(this._qYaw);
       // bow lift with speed
       const pitch = -this.speed * 0.006;
-      const qPitch = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), pitch);
-      this._q.multiply(qPitch);
+      this._qPitch.setFromAxisAngle(this._axisX, pitch);
+      this._q.multiply(this._qPitch);
       this.root.quaternion.slerp(this._q, 1 - Math.exp(-dt * 4.5));
       // gentle roll into turns
-      const roll = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -steer * Math.min(1, Math.abs(this.speed) / 16) * 0.12);
-      this.root.quaternion.multiply(roll);
+      this._qRoll.setFromAxisAngle(this._axisZ, -steer * Math.min(1, Math.abs(this.speed) / 16) * 0.12);
+      this.root.quaternion.multiply(this._qRoll);
 
       if (Math.abs(this.speed) > 3 && Math.random() < dt * 14) {
         const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
@@ -914,36 +1001,35 @@ export class Player {
       this._q.copy(this._qTilt).multiply(this._qYaw);
       this.root.quaternion.slerp(this._q, 1 - Math.exp(-dt * (this.airborne ? 2.5 : 8)));
       // body lean
-      const lean = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -steer * Math.min(1, Math.abs(this.speed) / 18) * 0.09);
-      this.root.quaternion.multiply(lean);
+      this._leanQ.setFromAxisAngle(this._axisZ, -steer * Math.min(1, Math.abs(this.speed) / 18) * 0.09);
+      this.root.quaternion.multiply(this._leanQ);
     }
 
-    // Smooth cross-morph animation between Boat, Car, and Paper Plane
+    // Smooth cross-morph animation between Boat, Car, and Paper Plane.
+    // Only meshes are toggled: the groups (and their lights) stay visible so
+    // no shader permutation is rebuilt during a transform.
     if (this.switchAnim < 1) {
       this.switchAnim = Math.min(1, this.switchAnim + dt * 2.4);
       const t = this.switchAnim;
       const easeIn = 1 - Math.pow(1 - t, 3);
       const easeOut = Math.max(0, 1 - t * 1.4);
-      const models = { boat: [this.boat, 1], car: [this.car, 1.85], plane: [this.plane, 1.35] };
-      for (const [k, [mdl, base]] of Object.entries(models)) {
+      const models = this._models;
+      for (const k in models) {
+        const [mdl, base] = models[k];
         if (k === this.mode) {
-          mdl.visible = true;
+          this._showMeshes(mdl, true);
           mdl.scale.setScalar(base * (0.25 + 0.75 * easeIn + Math.sin(t * Math.PI) * 0.12));
         } else if (k === this._prevMode && easeOut > 0.01) {
-          mdl.visible = true;
+          this._showMeshes(mdl, true);
           mdl.scale.setScalar(base * easeOut);
         } else {
-          mdl.visible = false;
+          this._showMeshes(mdl, false);
           mdl.scale.setScalar(base);
         }
       }
-      if (this.switchAnim >= 1) {
-        this._prevMode = null;
-      }
+      if (this.switchAnim >= 1) this._prevMode = null;
     } else {
-      this.boat.visible = this.mode === 'boat';
-      this.car.visible = this.mode === 'car';
-      this.plane.visible = this.mode === 'plane';
+      this._setActiveModel(this.mode);
     }
 
     // ring effect
@@ -954,23 +1040,21 @@ export class Player {
       this.ring.material.opacity = this.ringT * 0.55;
     }
 
-    // night lights
+    // night lights — every light stays in the scene, only intensity changes
     const nf = this.nightFactor;
-    if (this.mode === 'boat') {
-      this.boat.userData.nightLight.intensity = 1.2 + nf * 6;
-    } else if (this.mode === 'plane') {
-      this.plane.userData.nightLight.intensity = 1.0 + nf * 5;
-    } else {
-      this.car.userData.nightLight.intensity = nf * 90;
-    }
+    this.boat.userData.nightLight.intensity = this.mode === 'boat' ? 1.2 + nf * 6 : 0;
+    this.plane.userData.nightLight.intensity = this.mode === 'plane' ? 1.0 + nf * 5 : 0;
+    this.car.userData.nightLight.intensity = this.mode === 'car' ? nf * 90 : 0;
 
     // Wingtip contrails for Paper Plane
     const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
     const rx = Math.cos(this.heading), rz = -Math.sin(this.heading);
     this._wingTipL.set(this.position.x + rx * 2.1 - fx * 1.4, this.position.y + 0.35, this.position.z + rz * 2.1 - fz * 1.4);
     this._wingTipR.set(this.position.x - rx * 2.1 - fx * 1.4, this.position.y + 0.35, this.position.z - rz * 2.1 - fz * 1.4);
-    this.contrailL.update(dt, this.mode === 'plane', this._wingTipL, this._wingTipL.clone().add(new THREE.Vector3(0, 0.08, 0)), this.speed);
-    this.contrailR.update(dt, this.mode === 'plane', this._wingTipR, this._wingTipR.clone().add(new THREE.Vector3(0, 0.08, 0)), this.speed);
+    this._cEndL.copy(this._wingTipL); this._cEndL.y += 0.08;
+    this._cEndR.copy(this._wingTipR); this._cEndR.y += 0.08;
+    this.contrailL.update(dt, this.mode === 'plane', this._wingTipL, this._cEndL, this.speed);
+    this.contrailR.update(dt, this.mode === 'plane', this._wingTipR, this._cEndR, this.speed);
 
     this.wake.update(dt, this.position, this.heading, Math.abs(this.speed), this.ocean, this.mode);
     this._updateSpray(dt);

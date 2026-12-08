@@ -23,8 +23,7 @@ const isLowRam = isMobile || (navigator.deviceMemory && navigator.deviceMemory <
 const isLowEnd = isLowRam;
 
 const canvas = document.getElementById('game');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: !isMobile, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isLowEnd ? 1.0 : 1.25));
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -41,6 +40,62 @@ const postfx = new PostFX(renderer, scene, camera);
 const qualityKeys = Object.keys(QUALITY_PRESETS);
 let qualityIdx = isLowEnd ? 0 : 1; // 'low' on mobile/low-core, 'medium' on desktop
 postfx.setQuality(qualityKeys[qualityIdx]);
+
+// ---------------------------------------------------------------------------
+// adaptive performance
+//
+// Keeps the frame budget on low-memory machines: if the average frame time
+// creeps up we lower the internal render resolution first (cheapest, no
+// geometry rebuild), then pull the scatter view distance in. It ramps back up
+// once there is headroom again, with hysteresis so it never oscillates.
+// ---------------------------------------------------------------------------
+const perf = {
+  acc: 0, frames: 0, avg: 1 / 60, timer: 0,
+  stepDown: 0, stepUp: 0, viewMul: 1,
+};
+function adaptQuality(rawDt) {
+  if (!postfx.allowAdaptive) return;
+  // Ignore the huge first frames while shaders/world finish warming up.
+  if (loading || rawDt > 0.25) return;
+  perf.acc += rawDt;
+  perf.frames++;
+  if (perf.acc < 0.7) return;
+  const avg = perf.acc / perf.frames;
+  perf.avg = avg;
+  perf.acc = 0;
+  perf.frames = 0;
+
+  const target = 1 / 50;      // aim to stay above 50 fps
+  const recover = 1 / 75;     // only climb back when there is real headroom
+  if (avg > target) {
+    perf.stepUp = 0;
+    perf.stepDown++;
+    if (perf.stepDown >= 2) {
+      perf.stepDown = 0;
+      if (postfx.renderScale > 0.55) {
+        postfx.setRenderScale(postfx.renderScale - 0.1);
+      } else if (postfx.bloomPass && postfx.bloomPass.enabled) {
+        // Last resort before touching geometry: bloom is a full-screen pass and
+        // the single most expensive "nice to have" on weak GPUs.
+        postfx.bloomPass.enabled = false;
+      } else if (perf.viewMul > 0.65) {
+        perf.viewMul = Math.max(0.65, perf.viewMul - 0.12);
+        scatter.viewMul = perf.viewMul;
+      }
+    }
+  } else if (avg < recover) {
+    perf.stepDown = 0;
+    perf.stepUp++;
+    if (perf.stepUp >= 5) {
+      perf.stepUp = 0;
+      if (postfx.renderScale < 1) postfx.setRenderScale(postfx.renderScale + 0.05);
+      else if (perf.viewMul < 1) {
+        perf.viewMul = Math.min(1, perf.viewMul + 0.1);
+        scatter.viewMul = perf.viewMul;
+      }
+    }
+  }
+}
 
 // ---------------------------------------------------------------------------
 // world
@@ -116,6 +171,7 @@ player.scatter = scatter;
 player.landmarks = landmarks;
 player.wildlife = wildlife;
 wildlife.scatter = scatter;
+wildlife.landmarks = landmarks;
 
 player.placeAt(spawn.x, spawn.z);
 player.heading = Math.atan2(spawn.land.x - spawn.x, spawn.land.z - spawn.z) + Math.PI * 0.25;
@@ -190,6 +246,7 @@ let shake = 0;
 const camPos = new THREE.Vector3();
 const lookAt = new THREE.Vector3();
 const desired = new THREE.Vector3();
+const waveScratch = { height: 0, nx: 0, ny: 1, nz: 0 };
 let time = 0;
 let started = false;
 
@@ -236,11 +293,11 @@ function updateCamera(dt) {
   // keep camera above terrain and above the highest nearby wave crests
   const th = terrain.heightAt(camera.position.x, camera.position.z);
   const fwdX = Math.sin(player.heading), fwdZ = Math.cos(player.heading);
-  const w0 = ocean.sample(camera.position.x, camera.position.z).height;
-  const w1 = ocean.sample(camera.position.x + fwdX * 16, camera.position.z + fwdZ * 16).height;
-  const w2 = ocean.sample(camera.position.x - fwdX * 16, camera.position.z - fwdZ * 16).height;
-  const w3 = ocean.sample(camera.position.x + fwdZ * 16, camera.position.z - fwdX * 16).height;
-  const w4 = ocean.sample(camera.position.x - fwdZ * 16, camera.position.z + fwdX * 16).height;
+  const w0 = ocean.sample(camera.position.x, camera.position.z, waveScratch).height;
+  const w1 = ocean.sample(camera.position.x + fwdX * 16, camera.position.z + fwdZ * 16, waveScratch).height;
+  const w2 = ocean.sample(camera.position.x - fwdX * 16, camera.position.z - fwdZ * 16, waveScratch).height;
+  const w3 = ocean.sample(camera.position.x + fwdZ * 16, camera.position.z - fwdX * 16, waveScratch).height;
+  const w4 = ocean.sample(camera.position.x - fwdZ * 16, camera.position.z + fwdX * 16, waveScratch).height;
   const minY = Math.max(th, w0, w1, w2, w3, w4) + 2.2 + ocean.amp * 1.4;
   if (camera.position.y < minY) camera.position.y = minY;
   if (camera.position.y < 2.2) camera.position.y = 2.2;
@@ -306,6 +363,7 @@ let frameCount = 0;
 let lastHUD = 0;
 let lastSound = 0;
 let last = performance.now();
+const shadowAnchor = new THREE.Vector3(1e9, 0, 0);
 const weatherCycle = ['clear', 'breezy', 'overcast', 'rain', 'storm', 'fog', 'blizzard'];
 let weatherIndex = 0;
 
@@ -315,33 +373,38 @@ function frame(now) {
     requestAnimationFrame(frame);
     return;
   }
-  const dt = Math.min(0.05, (now - last) / 1000);
+  const rawDt = (now - last) / 1000;
+  const dt = Math.min(0.05, rawDt);
   last = now;
   time += dt;
   elapsed += dt;
+  adaptQuality(rawDt);
 
   if (loading) {
     // build the world around the player in the background
-    chunkManager.update(player.position, 5);
+    chunkManager.update(player.position, dt, time, 5);
     const total = 78;
     const p = Math.min(1, chunkManager.chunks.size / total);
     hud.showLoading(p, p < 0.35 ? 'raising the sea floor…' : p < 0.7 ? 'growing forests & grass…' : 'placing harbours…');
     if (chunkManager.chunks.size >= total || elapsed > 12) {
-      // Pre-compile all vehicle shaders (Boat, Car, Plane) during loading so
-      // switching transport during gameplay has 0ms shader-compilation stutter.
-      player.boat.visible = true;
-      player.car.visible = true;
-      player.plane.visible = true;
+      // Warm every vehicle mesh/material ONCE during loading. Since all three
+      // vehicles and their lights now stay in the scene permanently, the
+      // runtime light count never changes and switching is recompile-free.
+      player.showAllForCompile();
       renderer.compile(scene, camera);
-      player.boat.visible = player.mode === 'boat';
-      player.car.visible = player.mode === 'car';
-      player.plane.visible = player.mode === 'plane';
+      if (postfx.preset.shadows) {
+        renderer.shadowMap.needsUpdate = true;
+        renderer.render(scene, camera);
+      }
+      player.applySwitchVisibility();
       loading = false;
       loadingDone = true;
       hud.finishLoading();
     }
   } else {
-    chunkManager.update(player.position, 1);
+    // One chunk per frame is already a big spike; skip new geometry entirely
+    // on frames that are running long (streaming should never cause a freeze).
+    if (perf.avg < 0.045) chunkManager.update(player.position, dt, time, 1, 10);
   }
 
   started = hud.started;
@@ -366,10 +429,14 @@ function frame(now) {
       qualityIdx = (qualityIdx + 1) % qualityKeys.length;
       const qk = qualityKeys[qualityIdx];
       postfx.setQuality(qk);
+      postfx.allowAdaptive = true;
+      perf.viewMul = 1;
+      scatter.viewMul = 1;
       const pr = QUALITY_PRESETS[qk];
       scatter.scatterScale = pr.scatterScale;
       scatter.grassScale = pr.grassScale;
       sky.iblInterval = pr.iblInterval;
+      shadowAnchor.set(1e9, 0, 0); // force one shadow refresh at the new settings
       hud.toast(`Graphics Quality: ${pr.label}`);
     }
     if (input.consume('KeyR')) {
@@ -409,6 +476,23 @@ function frame(now) {
   terrain.snowCover = weather.snowIntensity;
   chunkManager.setSeason(terrain, weather, time);
   sky.update(dt, camera.position, weather, flash);
+
+  // Shadow map at ~10 Hz, anchored to the position it was rendered from.
+  // Redrawing it every other frame doubled the scene's triangle load and made
+  // transforms feel like the game had locked up.
+  if (postfx.preset.shadows) {
+    const switching = player.switchAnim < 1;
+    const moved = shadowAnchor.distanceToSquared(camera.position) > 64;
+    if (!switching && (moved || (frameCount % 6) === 0)) {
+      shadowAnchor.copy(camera.position);
+      renderer.shadowMap.needsUpdate = true;
+    }
+    if (shadowAnchor.x < 1e8) {
+      sky.sun.position.copy(shadowAnchor).addScaledVector(sky.sunDir, 220);
+      sky.sun.target.position.copy(shadowAnchor);
+      sky.sun.target.updateMatrixWorld();
+    }
+  }
   sky.updateEnvironment(time);
   ocean.setEnvironment({
     sunDir: sky.sunDir,
@@ -456,9 +540,6 @@ function frame(now) {
     });
   }
 
-  if (renderer.shadowMap.enabled && ((frameCount & 1) === 0)) {
-    renderer.shadowMap.needsUpdate = true;
-  }
   frameCount++;
   postfx.render(sky.night, controls.boost ? 1 : 0);
   input.endFrame();

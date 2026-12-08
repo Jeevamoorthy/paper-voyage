@@ -97,19 +97,52 @@ export class Quests {
     return Math.hypot(t.x - pos.x, t.z - pos.z);
   }
 
-  beginFrom(playerPos) {
-    const docks = this.landmarks.getDocks();
-    if (!docks.length) return;
+  nearestDockTo(pos, exclude = null) {
     let best = null, bestD = Infinity;
-    for (const d of docks) {
-      const dd = (d.seaward.x - playerPos.x) ** 2 + (d.seaward.z - playerPos.z) ** 2;
+    for (const d of this.landmarks.getDocks()) {
+      if (!d.seaward || d === exclude) continue;
+      const dd = (d.seaward.x - pos.x) ** 2 + (d.seaward.z - pos.z) ** 2;
       if (dd < bestD) { bestD = dd; best = d; }
     }
-    this.origin = best;
+    return best ? { dock: best, dist: Math.sqrt(bestD) } : null;
+  }
+
+  beginFrom(playerPos) {
+    const near = this.nearestDockTo(playerPos);
+    if (!near) return;
+    this.origin = near.dock;
     this.state = 'pickup';
     this.cargo = false;
     this.reward = 0;
-    this.emit('quest', { text: `Collect the cargo at ${best.name}` });
+    this.emit('quest', { text: `Collect the cargo at ${near.dock.name}` });
+  }
+
+  // Contracts follow the player: if you sail/drive far away from the current
+  // pickup or drop-off, the marker relocates to the nearest sensible harbour
+  // instead of sending you back across the map.
+  retarget(playerPos) {
+    if (this.state === 'pickup' && this.origin) {
+      const cur = Math.hypot(this.origin.seaward.x - playerPos.x, this.origin.seaward.z - playerPos.z);
+      if (cur > 1200) {
+        const near = this.nearestDockTo(playerPos);
+        if (near && near.dist < cur - 450) {
+          this.origin = near.dock;
+          this.emit('quest', { text: `Cargo redirected — collect it at ${near.dock.name}` });
+        }
+      }
+    } else if (this.state === 'deliver' && this.destination) {
+      const cur = Math.hypot(this.destination.seaward.x - playerPos.x, this.destination.seaward.z - playerPos.z);
+      if (cur > 1700) {
+        const near = this.nearestDockTo(playerPos, this.origin);
+        const originDist = Math.hypot(this.origin?.seaward?.x - playerPos.x || 0, this.origin?.seaward?.z - playerPos.z || 0);
+        if (near && near.dist < cur - 500 && near.dist > 220 && near.dist < originDist + 400) {
+          this.destination = near.dock;
+          this.distance = near.dist;
+          this.reward = Math.round(60 + near.dist * 0.14);
+          this.emit('quest', { text: `New drop-off: ${near.dock.name}` });
+        }
+      }
+    }
   }
 
   chooseDestination() {
@@ -177,6 +210,7 @@ export class Quests {
       return;
     }
 
+    this.retarget(playerPos);
     const dist = this.distanceTo(playerPos);
     this.nearTarget = dist < 22;
     this.interact(playerPos, pressed);

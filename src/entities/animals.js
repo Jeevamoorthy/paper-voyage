@@ -484,10 +484,15 @@ export class Wildlife {
     }
 
     this.mixers = [];
-    const landKeys = ['stag', 'deer', 'wolf', 'fox', 'horse'];
-    for (let i = 0; i < 14; i++) {
+    // Herd animals outnumber predators; wolves and foxes are solitary.
+    const landKeys = [
+      'stag', 'deer', 'deer', 'horse', 'stag', 'deer',
+      'fox', 'deer', 'deer', 'wolf', 'horse', 'fox', 'deer', 'stag',
+      'deer', 'deer', 'wolf', 'deer',
+    ];
+    for (let i = 0; i < landKeys.length; i++) {
       let d = null;
-      const key = landKeys[i % landKeys.length];
+      const key = landKeys[i];
       const entry = wildlifeModels && wildlifeModels[key];
       if (entry) {
         d = cloneRiggedModel(entry);
@@ -517,6 +522,8 @@ export class Wildlife {
       }
       if (!d) d = makeDeer();
       d.visible = false;
+      d.userData.species = key;
+      d.userData.predator = key === 'wolf' || key === 'fox';
       d.userData.state = 'idle';
       d.userData.timer = this.rng() * 3;
       d.userData.target = new THREE.Vector3();
@@ -600,35 +607,11 @@ export class Wildlife {
       this.greatBirds.push(b);
     }
 
-    // --- dinosaurs --------------------------------------------------------
+    // Dinosaurs are intentionally not spawned. The meshes/functions remain in
+    // the module (harmless) but nothing is added to the scene or updated.
     this.scatter = null;
     this._colliderBuf = [];
     this.dinos = [];
-    const dinoKinds = [
-      ['sauropod', makeSauropod, 3, 2.6, 13, 1.15],
-      ['stego', makeStego, 3, 2.1, 7, 1.25],
-      ['raptor', makeRaptor, 2, 1.0, 3.2, 3.4],
-    ];
-    for (const [kind, maker, count, radius, height, speed] of dinoKinds) {
-      for (let i = 0; i < count; i++) {
-        const d = maker();
-        d.visible = false;
-        d.userData.kind = kind;
-        d.userData.radius = radius;
-        d.userData.height = height;
-        d.userData.walkSpeed = speed;
-        d.userData.state = 'idle';
-        d.userData.timer = this.rng() * 4;
-        d.userData.target = new THREE.Vector3();
-        d.userData.legPhase = this.rng() * 10;
-        d.userData.phase = this.rng() * 10;
-        d.userData.check = 0;
-        d.userData.scale = 0.9 + this.rng() * 0.3;
-        d.scale.multiplyScalar(d.userData.scale);
-        scene.add(d);
-        this.dinos.push(d);
-      }
-    }
 
     // --- beach crabs ------------------------------------------------------
     this.crabs = [];
@@ -818,32 +801,136 @@ export class Wildlife {
     flock.angle = this.rng() * Math.PI * 2;
   }
 
-  _spawnDeerNear(playerPos) {
-    const d = this.deer.find((x) => !x.visible);
-    if (!d) return;
-    for (let i = 0; i < 12; i++) {
+  _visiblePredatorNear(x, z, radius) {
+    for (const d of this.deer) {
+      if (!d.visible || !d.userData.predator) continue;
+      if (Math.hypot(d.position.x - x, d.position.z - z) < radius) return true;
+    }
+    return false;
+  }
+
+  _visiblePreyNear(x, z, radius) {
+    for (const d of this.deer) {
+      if (!d.visible || d.userData.predator) continue;
+      if (Math.hypot(d.position.x - x, d.position.z - z) < radius) return true;
+    }
+    return false;
+  }
+
+  _spawnWildNear(playerPos) {
+    // Pick one free slot. Predators are always spawned alone; prey come in
+    // groups of two or three.
+    const free = this.deer.filter((x) => !x.visible);
+    if (!free.length) return;
+    const lead = free[Math.floor(this.rng() * free.length)];
+    const predator = lead.userData.predator;
+    const key = lead.userData.species;
+
+    // Caves act as dens: when the player is near one, wildlife spawns around its
+    // mouth instead of at random. Herbivores gather in twos and threes; a wolf
+    // or fox hunts alone.
+    if (this.landmarks) {
+      let cave = null, caveD = 200 * 200;
+      for (const def of this.landmarks.defs.values()) {
+        if (!def || def.type !== 'cave') continue;
+        const dd = (def.x - playerPos.x) ** 2 + (def.z - playerPos.z) ** 2;
+        if (dd < caveD) { caveD = dd; cave = def; }
+      }
+      if (cave) {
+        for (let i = 0; i < 8; i++) {
+          const a = this.rng() * Math.PI * 2;
+          const r = 10 + this.rng() * 16;
+          const x = cave.x + Math.cos(a) * r;
+          const z = cave.z + Math.sin(a) * r;
+          const h = this.terrain.heightAt(x, z);
+          if (h < 4 || this.terrain.riverMaskAt(x, z) > 0.2) continue;
+          const biome = this.terrain.biomeAt(x, z, h);
+          if (biome === BIOMES.SNOW || biome === BIOMES.OCEAN || biome === BIOMES.BEACH
+            || biome === BIOMES.DESERT || biome === BIOMES.ROCK) continue;
+
+          if (predator) {
+            if (this._visiblePredatorNear(x, z, key === 'wolf' ? 260 : 130)) continue;
+            lead.position.set(x, h, z);
+            lead.visible = true;
+            lead.userData.state = 'idle';
+            lead.userData.timer = 1 + this.rng() * 4;
+            lead.userData.speed = 1.1 + this.rng() * 0.6;
+            return;
+          }
+          if (this._visiblePreyNear(x, z, 8)) continue;
+          const groupSize = 2 + (this.rng() < 0.5 ? 1 : 0);
+          let placed = 0;
+          for (const member of [lead, ...free]) {
+            if (placed >= groupSize) break;
+            if (member.visible || member.userData.predator) continue;
+            const mA = this.rng() * Math.PI * 2;
+            const mR = placed === 0 ? 0 : 2 + this.rng() * 3.5;
+            const mx = x + Math.cos(mA) * mR;
+            const mz = z + Math.sin(mA) * mR;
+            const mh = this.terrain.heightAt(mx, mz);
+            if (mh < 3) continue;
+            member.position.set(mx, mh, mz);
+            member.visible = true;
+            member.userData.state = 'idle';
+            member.userData.timer = 1 + this.rng() * 4;
+            member.userData.speed = 1.0 + this.rng() * 0.6;
+            placed++;
+          }
+          return;
+        }
+      }
+    }
+
+    for (let i = 0; i < 14; i++) {
       const a = this.rng() * Math.PI * 2;
-      const r = 40 + this.rng() * 110;
+      const r = predator ? 70 + this.rng() * 180 : 45 + this.rng() * 120;
       const x = playerPos.x + Math.cos(a) * r;
       const z = playerPos.z + Math.sin(a) * r;
       const h = this.terrain.heightAt(x, z);
-      if (h < 4 || h > 90) continue;
+      if (h < 4 || h > 95) continue;
+      if (this.terrain.riverMaskAt(x, z) > 0.2) continue;
       const biome = this.terrain.biomeAt(x, z, h);
-      if (biome === BIOMES.SNOW || biome === BIOMES.ROCK) continue;
-      // Prevent spawning two animals on top of each other
+      if (biome === BIOMES.SNOW || biome === BIOMES.ROCK || biome === BIOMES.OCEAN
+        || biome === BIOMES.BEACH || biome === BIOMES.DESERT) continue;
+
+      if (predator) {
+        // Solitary: never beside another predator, never beside prey.
+        if (this._visiblePredatorNear(x, z, key === 'wolf' ? 260 : 130)) continue;
+        if (this._visiblePreyNear(x, z, 110)) continue;
+        lead.position.set(x, h, z);
+        lead.visible = true;
+        lead.userData.state = 'idle';
+        lead.userData.timer = 1 + this.rng() * 4;
+        lead.userData.speed = 1.1 + this.rng() * 0.6;
+        return;
+      }
+
+      // Prey: keep the herd away from predators and other herds.
+      if (this._visiblePredatorNear(x, z, 150)) continue;
       let tooClose = false;
       for (const other of this.deer) {
-        if (other.visible && Math.hypot(other.position.x - x, other.position.z - z) < 16) {
-          tooClose = true;
-          break;
-        }
+        if (other.visible && Math.hypot(other.position.x - x, other.position.z - z) < 14) { tooClose = true; break; }
       }
       if (tooClose) continue;
-      d.position.set(x, h, z);
-      d.visible = true;
-      d.userData.state = 'idle';
-      d.userData.timer = 1 + this.rng() * 4;
-      d.userData.speed = 1.1 + this.rng() * 0.6;
+
+      const groupSize = 2 + (this.rng() < 0.5 ? 1 : 0); // 2 or 3
+      let placed = 0;
+      for (const member of [lead, ...free]) {
+        if (placed >= groupSize) break;
+        if (member.visible || member.userData.predator) continue;
+        const mA = this.rng() * Math.PI * 2;
+        const mR = placed === 0 ? 0 : 2.6 + this.rng() * 4.5;
+        const mx = x + Math.cos(mA) * mR;
+        const mz = z + Math.sin(mA) * mR;
+        const mh = this.terrain.heightAt(mx, mz);
+        if (mh < 3 || this.terrain.riverMaskAt(mx, mz) > 0.2) continue;
+        member.position.set(mx, mh, mz);
+        member.visible = true;
+        member.userData.state = 'idle';
+        member.userData.timer = 1 + this.rng() * 4;
+        member.userData.speed = 1.0 + this.rng() * 0.6;
+        placed++;
+      }
       return;
     }
   }
@@ -866,7 +953,10 @@ export class Wildlife {
       if (!d.visible) continue;
       const dx = Math.abs(x - d.position.x), dz = Math.abs(z - d.position.z);
       if (dx > 4 || dz > 4) continue;
-      out.push({ x: d.position.x, z: d.position.z, r: 0.75, y: d.position.y, h: 2.0, type: 'deer' });
+      out.push({
+        x: d.position.x, z: d.position.z, r: 0.75, y: d.position.y, h: 2.0,
+        type: d.userData.predator ? 'predator' : 'deer',
+      });
     }
     return out;
   }
@@ -1103,8 +1193,8 @@ export class Wildlife {
 
     // Deer (with reactive flee from player & tornadoes)
     const tor = weather && weather.tornado && weather.tornado.active ? weather.tornado : null;
-    if (this.time % 0.5 < dt && this.deer.filter((d) => d.visible).length < 6) {
-      this._spawnDeerNear(playerPos);
+    if (this.time % 0.5 < dt && this.deer.filter((d) => d.visible).length < 10) {
+      this._spawnWildNear(playerPos);
     }
     for (const d of this.deer) {
       if (!d.visible) continue;
@@ -1131,6 +1221,35 @@ export class Wildlife {
         const a = this.rng() * Math.PI * 2;
         const r = 8 + this.rng() * 22;
         u.target.set(d.position.x + Math.cos(a) * r, 0, d.position.z + Math.sin(a) * r);
+        if (!u.predator) {
+          // Herd cohesion: prey drift with the closest member of their group so
+          // the 2-3 spawned deer stay together instead of wandering apart.
+          let mate = null, md = 30;
+          for (const o of this.deer) {
+            if (o === d || !o.visible || o.userData.predator) continue;
+            const od = Math.hypot(o.position.x - d.position.x, o.position.z - d.position.z);
+            if (od < md) { md = od; mate = o; }
+          }
+          if (mate) {
+            u.target.set(
+              mate.position.x + (this.rng() - 0.5) * 7,
+              0,
+              mate.position.z + (this.rng() - 0.5) * 7
+            );
+          }
+        } else {
+          // Hunters and prey never share ground: a wolf/fox that drifts toward
+          // a herd turns and ranges away.
+          for (const o of this.deer) {
+            if (!o.visible || o.userData.predator) continue;
+            const od = Math.hypot(o.position.x - d.position.x, o.position.z - d.position.z);
+            if (od < 70) {
+              u.state = 'walk';
+              u.target.set(d.position.x + (d.position.x - o.position.x) * 2, 0, d.position.z + (d.position.z - o.position.z) * 2);
+              break;
+            }
+          }
+        }
       }
       let walkSpeed = 0;
       if (u.state === 'walk') {
@@ -1252,7 +1371,6 @@ export class Wildlife {
     this._updateDolphins(dt, time, playerPos);
     this._updateRays(dt, time, playerPos);
     this._updateGreatBirds(dt, time, playerPos);
-    this._updateDinos(dt, time, playerPos);
     this._updateCrabs(dt, time, playerPos);
     this._updateButterflies(dt, time, playerPos);
   }

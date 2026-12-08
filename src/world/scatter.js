@@ -947,8 +947,8 @@ export class Scatter {
     const seasonWinter = this.terrain.winter || 0;
 
     // ---- trees, rocks, logs, coral & icebergs -------------------------------
-    const maxProps = Math.floor(145 * this.scatterScale);
-    const attempts = Math.floor(900 * this.scatterScale);
+    const maxProps = Math.floor(110 * this.scatterScale);
+    const attempts = Math.floor(680 * this.scatterScale);
     for (let i = 0; i < attempts && treeCount < maxProps; i++) {
       const x = ox + rng() * cs;
       const z = oz + rng() * cs;
@@ -1028,8 +1028,8 @@ export class Scatter {
     }
 
     // ---- grass -------------------------------------------------------------
-    const maxGrass = Math.floor(3800 * this.grassScale);
-    const grassAttempts = Math.floor(5200 * this.grassScale);
+    const maxGrass = Math.floor(2400 * this.grassScale);
+    const grassAttempts = Math.floor(3400 * this.grassScale);
     for (let i = 0; i < grassAttempts && grassMats.length < maxGrass; i++) {
       const x = ox + rng() * cs;
       const z = oz + rng() * cs;

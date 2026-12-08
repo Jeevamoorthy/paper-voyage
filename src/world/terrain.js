@@ -609,9 +609,8 @@ export class ChunkManager {
     let built = 0;
     for (const item of this.queue) {
       if (built >= budget) break;
-      const dist = Math.sqrt(item.d);
-      const lodRes = dist <= 2.2 ? 52 : dist <= 4.2 ? 32 : 18;
-      this.build(item.cx, item.cz, lodRes);
+      // Uniform resolution across all chunks eliminates T-junction cracks at borders
+      this.build(item.cx, item.cz, this.res);
       built++;
     }
 

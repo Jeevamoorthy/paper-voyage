@@ -81,7 +81,7 @@ try {
   console.warn('Some 3D assets unavailable — using procedural models', err);
 }
 
-const chunkManager = new ChunkManager(scene, terrain, { chunkSize: 160, res: 40, radius: 7 });
+const chunkManager = new ChunkManager(scene, terrain, { chunkSize: 160, res: 40, radius: 5 });
 const scatter = new Scatter(scene, terrain, chunkManager, natureModels);
 const landmarks = new Landmarks(scene, terrain, villageKit);
 const player = new Player(scene, terrain, ocean, vehicleModels);
@@ -300,10 +300,19 @@ function frame(now) {
   if (loading) {
     // build the world around the player in the background
     chunkManager.update(player.position, 5);
-    const total = 100;
+    const total = 78;
     const p = Math.min(1, chunkManager.chunks.size / total);
     hud.showLoading(p, p < 0.35 ? 'raising the sea floor…' : p < 0.7 ? 'growing forests & grass…' : 'placing harbours…');
     if (chunkManager.chunks.size >= total || elapsed > 12) {
+      // Pre-compile all vehicle shaders (Boat, Car, Plane) during loading so
+      // switching transport during gameplay has 0ms shader-compilation stutter.
+      player.boat.visible = true;
+      player.car.visible = true;
+      player.plane.visible = true;
+      renderer.compile(scene, camera);
+      player.boat.visible = player.mode === 'boat';
+      player.car.visible = player.mode === 'car';
+      player.plane.visible = player.mode === 'plane';
       loading = false;
       loadingDone = true;
       hud.finishLoading();

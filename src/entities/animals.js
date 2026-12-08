@@ -824,6 +824,15 @@ export class Wildlife {
       if (h < 4 || h > 90) continue;
       const biome = this.terrain.biomeAt(x, z, h);
       if (biome === BIOMES.SNOW || biome === BIOMES.ROCK) continue;
+      // Prevent spawning two animals on top of each other
+      let tooClose = false;
+      for (const other of this.deer) {
+        if (other.visible && Math.hypot(other.position.x - x, other.position.z - z) < 16) {
+          tooClose = true;
+          break;
+        }
+      }
+      if (tooClose) continue;
       d.position.set(x, h, z);
       d.visible = true;
       d.userData.state = 'idle';
@@ -1126,11 +1135,32 @@ export class Wildlife {
           while (dy < -Math.PI) dy += Math.PI * 2;
           d.rotation.y += clamp(dy, -2.6 * dt, 2.6 * dt);
           walkSpeed = u.speed * (torDist < 180 ? 2.4 : dd < 24 ? 1.9 : 1);
-          d.position.x += Math.sin(d.rotation.y) * walkSpeed * dt;
-          d.position.z += Math.cos(d.rotation.y) * walkSpeed * dt;
+          const nx = d.position.x + Math.sin(d.rotation.y) * walkSpeed * dt;
+          const nz = d.position.z + Math.cos(d.rotation.y) * walkSpeed * dt;
+          const nh = this.terrain.heightAt(nx, nz);
+          if (nh > 1.2) {
+            d.position.x = nx;
+            d.position.z = nz;
+          } else {
+            // Turn away from water instead of running in place
+            d.rotation.y += Math.PI * 0.75;
+            const a = d.rotation.y;
+            u.target.set(d.position.x + Math.sin(a) * 18, 0, d.position.z + Math.cos(a) * 18);
+          }
         } else {
           u.state = 'idle';
           u.timer = 1.5 + this.rng() * 2;
+        }
+      }
+      // Animal-to-animal separation so two animals never overlap/run in the same spot
+      for (const other of this.deer) {
+        if (other === d || !other.visible) continue;
+        const sx = d.position.x - other.position.x, sz = d.position.z - other.position.z;
+        const sd = Math.hypot(sx, sz);
+        if (sd > 0.001 && sd < 4.5) {
+          const push = (4.5 - sd) * 0.5;
+          d.position.x += (sx / sd) * push;
+          d.position.z += (sz / sd) * push;
         }
       }
       const h = this.terrain.heightAt(d.position.x, d.position.z);

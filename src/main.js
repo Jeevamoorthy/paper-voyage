@@ -14,6 +14,10 @@ import { Sound } from './core/audio.js';
 import { Input } from './core/input.js';
 import { PostFX, QUALITY_PRESETS } from './core/postprocessing.js';
 import { clamp } from './core/noise.js';
+import { inject } from '@vercel/analytics';
+
+// Initialize Vercel Web Analytics
+inject();
 
 // ---------------------------------------------------------------------------
 // renderer

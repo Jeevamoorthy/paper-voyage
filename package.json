@@ -9,6 +9,7 @@
     "preview": "vite preview --port 4173"
   },
   "dependencies": {
+    "@vercel/analytics": "^2.0.1",
     "three": "^0.180.0"
   },
   "devDependencies": {

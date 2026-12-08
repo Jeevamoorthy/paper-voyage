@@ -51,35 +51,50 @@ export class PostFX {
     this.renderer = renderer;
     this.scene = scene;
     this.camera = camera;
-    this.quality = 'high';
-    this.preset = QUALITY_PRESETS.high;
+    this.quality = 'medium';
+    this.preset = QUALITY_PRESETS.medium;
+    this.composer = null;
+    this.renderPass = null;
+    this.bloomPass = null;
+    this.outputPass = null;
+  }
 
+  _ensureComposer() {
+    if (this.composer) return;
     const w = window.innerWidth;
     const h = window.innerHeight;
-    this.composer = new EffectComposer(renderer);
-    this.renderPass = new RenderPass(scene, camera);
+    this.composer = new EffectComposer(this.renderer);
+    this.renderPass = new RenderPass(this.scene, this.camera);
     this.composer.addPass(this.renderPass);
-
-    this.bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(w, h),
-      0.34, // strength
-      0.55, // radius
-      0.86  // threshold (only bright sun glints, lava, lanterns, bio-glow)
-    );
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.34, 0.55, 0.86);
     this.composer.addPass(this.bloomPass);
-
     this.outputPass = new OutputPass();
     this.composer.addPass(this.outputPass);
   }
 
+  _disposeComposer() {
+    if (!this.composer) return;
+    this.bloomPass?.dispose?.();
+    this.composer.dispose?.();
+    this.composer = null;
+    this.renderPass = null;
+    this.bloomPass = null;
+    this.outputPass = null;
+  }
+
   setQuality(name) {
-    const p = QUALITY_PRESETS[name] || QUALITY_PRESETS.high;
+    const p = QUALITY_PRESETS[name] || QUALITY_PRESETS.medium;
     this.quality = name;
     this.preset = p;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, p.pixelRatioCap));
     this.renderer.shadowMap.enabled = p.shadows;
-    this.bloomPass.enabled = p.bloom;
-    if (p.bloomStrength !== undefined) this.bloomPass.strength = p.bloomStrength;
+    if (p.bloom) {
+      this._ensureComposer();
+      this.bloomPass.enabled = true;
+      if (p.bloomStrength !== undefined) this.bloomPass.strength = p.bloomStrength;
+    } else {
+      this._disposeComposer();
+    }
     this.resize(window.innerWidth, window.innerHeight);
   }
 
@@ -87,21 +102,20 @@ export class PostFX {
     const pr = Math.min(window.devicePixelRatio || 1, this.preset.pixelRatioCap);
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h);
-    this.composer.setPixelRatio(pr);
-    this.composer.setSize(w, h);
-    this.bloomPass.setSize(w, h);
+    if (this.composer) {
+      this.composer.setPixelRatio(pr);
+      this.composer.setSize(w, h);
+      this.bloomPass.setSize(w, h);
+    }
   }
 
   render(nightFactor = 0, boostFactor = 0) {
-    // Slightly warmer/stronger bloom at night for bioluminescence & lanterns
-    if (this.bloomPass.enabled) {
-      const base = this.preset.bloomStrength || 0.34;
-      this.bloomPass.strength = base + nightFactor * 0.16 + boostFactor * 0.08;
-    }
-    if (!this.preset.bloom) {
+    if (!this.preset.bloom || !this.composer) {
       this.renderer.render(this.scene, this.camera);
-    } else {
-      this.composer.render();
+      return;
     }
+    const base = this.preset.bloomStrength || 0.34;
+    this.bloomPass.strength = base + nightFactor * 0.16 + boostFactor * 0.08;
+    this.composer.render();
   }
 }

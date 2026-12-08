@@ -149,7 +149,7 @@ void main() {
 `;
 
 export class Sky {
-  constructor(scene, renderer) {
+  constructor(scene, renderer, { lowEnd = false } = {}) {
     this.scene = scene;
     this.renderer = renderer;
     this.timeOfDay = 9.2; // hours
@@ -198,8 +198,9 @@ export class Sky {
 
     // Lights
     this.sun = new THREE.DirectionalLight(0xfff0d0, 2.6);
-    this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.castShadow = !lowEnd;
+    const smSize = lowEnd ? 512 : 1024;
+    this.sun.shadow.mapSize.set(smSize, smSize);
     this.sun.shadow.camera.left = -90;
     this.sun.shadow.camera.right = 90;
     this.sun.shadow.camera.top = 90;
@@ -229,18 +230,22 @@ export class Sky {
     this._sunDusk = new THREE.Color('#ff9a52');
     this._sunNight = new THREE.Color('#9fb6e8');
 
-    // Live sky IBL via PMREMGenerator
-    this._pmrem = new THREE.PMREMGenerator(renderer);
-    this._pmrem.compileEquirectangularShader();
-    this._envScene = new THREE.Scene();
-    this._envMesh = new THREE.Mesh(new THREE.SphereGeometry(20, 16, 10), mat);
-    this._envScene.add(this._envMesh);
+    // Live sky IBL via PMREMGenerator (skip on 1-2GB / low-end devices to save VRAM)
+    this._lowEnd = lowEnd;
+    if (!lowEnd) {
+      this._pmrem = new THREE.PMREMGenerator(renderer);
+      this._pmrem.compileEquirectangularShader();
+      this._envScene = new THREE.Scene();
+      this._envMesh = new THREE.Mesh(new THREE.SphereGeometry(20, 16, 10), mat);
+      this._envScene.add(this._envMesh);
+    }
     this._envRT = null;
     this._lastEnvUpdate = -999;
     this.iblInterval = 18.0;
   }
 
   updateEnvironment(time) {
+    if (this._lowEnd || !this._pmrem) return;
     if (time - this._lastEnvUpdate < this.iblInterval) return;
     this._lastEnvUpdate = time;
     const prevPos = this.uniforms.uCameraPos.value.clone();

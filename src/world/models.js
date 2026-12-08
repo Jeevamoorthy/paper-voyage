@@ -168,8 +168,10 @@ export async function loadVehicleModels() {
   return out;
 }
 
-export async function loadWildlifeModels() {
-  const names = ['stag', 'deer', 'wolf', 'fox', 'horse', 'eagle', 'dolphin', 'whale', 'fish_tang', 'fish_clown'];
+export async function loadWildlifeModels({ lite = false } = {}) {
+  const names = lite
+    ? ['stag', 'eagle', 'dolphin']
+    : ['stag', 'deer', 'wolf', 'fox', 'horse', 'eagle', 'dolphin', 'whale', 'fish_tang', 'fish_clown'];
   const out = {};
   await Promise.all(names.map(async (n) => {
     try {

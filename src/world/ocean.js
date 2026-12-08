@@ -262,7 +262,7 @@ void main() {
 `;
 
 export class Ocean {
-  constructor(scene, terrain, renderer) {
+  constructor(scene, terrain, renderer, { seg = 128 } = {}) {
     this.scene = scene;
     this.terrain = terrain;
     this.time = 0;
@@ -277,7 +277,6 @@ export class Ocean {
     this.tsunamiAmp = 0;
 
     const size = 2800;
-    const seg = 320;
     const geo = new THREE.PlaneGeometry(size, size, seg, seg);
     geo.rotateX(-Math.PI / 2);
 

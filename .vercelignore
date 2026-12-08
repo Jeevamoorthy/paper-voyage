@@ -6,3 +6,5 @@ tools
 .git
 .vscode
 *.log
+
+brag-output

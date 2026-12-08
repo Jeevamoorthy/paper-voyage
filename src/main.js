@@ -19,7 +19,8 @@ import { clamp } from './core/noise.js';
 // renderer
 // ---------------------------------------------------------------------------
 const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && window.innerWidth < 1024);
-const isLowEnd = isMobile || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4);
+const isLowRam = isMobile || (navigator.deviceMemory && navigator.deviceMemory <= 2) || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4);
+const isLowEnd = isLowRam;
 
 const canvas = document.getElementById('game');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: !isMobile, powerPreference: 'high-performance' });
@@ -70,26 +71,34 @@ function findCoastalSpawn(t) {
 
 const spawn = findCoastalSpawn(terrain);
 
-const sky = new Sky(scene, renderer);
-const ocean = new Ocean(scene, terrain, renderer);
+const sky = new Sky(scene, renderer, { lowEnd: isLowRam });
+const ocean = new Ocean(scene, terrain, renderer, { seg: isLowRam ? 72 : 128 });
 
 // Curated CC0 packs (Quaternius) + Blender 5.3 procedural .glb assets
+// On 1-2GB RAM / mobile devices, skip heavy 40MB+ flora/village GLBs and use fast procedural meshes
 let natureModels = null;
 let villageKit = null;
 let vehicleModels = null;
 let wildlifeModels = null;
 try {
-  [natureModels, villageKit, vehicleModels, wildlifeModels] = await Promise.all([
-    loadNatureModels(), loadVillageKit(), loadVehicleModels(), loadWildlifeModels(),
-  ]);
+  if (isLowRam) {
+    [vehicleModels, wildlifeModels] = await Promise.all([
+      loadVehicleModels(),
+      loadWildlifeModels({ lite: true }),
+    ]);
+  } else {
+    [natureModels, villageKit, vehicleModels, wildlifeModels] = await Promise.all([
+      loadNatureModels(), loadVillageKit(), loadVehicleModels(), loadWildlifeModels(),
+    ]);
+  }
 } catch (err) {
   console.warn('Some 3D assets unavailable — using procedural models', err);
 }
 
 const chunkManager = new ChunkManager(scene, terrain, {
   chunkSize: 160,
-  res: isLowEnd ? 28 : 36,
-  radius: isLowEnd ? 3 : 4,
+  res: isLowRam ? 24 : 36,
+  radius: isLowRam ? 3 : 4,
 });
 const scatter = new Scatter(scene, terrain, chunkManager, natureModels);
 const initPreset = QUALITY_PRESETS[qualityKeys[qualityIdx]];

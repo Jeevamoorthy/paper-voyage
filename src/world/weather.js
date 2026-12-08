@@ -540,9 +540,10 @@ class Tsunami {
     this.active = true;
     this.life = 0;
     this.fade = 0;
-    this.speed = 24 + Math.random() * 24;
-    this.waveHeight = 16 + Math.random() * 26;
-    const widthScale = 0.65 + Math.random() * 0.75;
+    this.isMega = Math.random() < 0.22;
+    this.speed = this.isMega ? 36 + Math.random() * 18 : 22 + Math.random() * 20;
+    this.waveHeight = this.isMega ? 58 + Math.random() * 34 : 18 + Math.random() * 22;
+    const widthScale = this.isMega ? 1.15 + Math.random() * 0.45 : 0.65 + Math.random() * 0.65;
     this.mesh.scale.set(widthScale, this.waveHeight / 34, 1);
     this.dir.set(Math.cos(dirAngle), Math.sin(dirAngle));
     // spawn 620m away, and travel toward the player
@@ -738,7 +739,9 @@ export class Weather {
     }
     // center the wave out along the chosen seaward line and roll it inward
     this.tsunami.start(playerPos, bestA + Math.PI);
-    this.alert = 'TSUNAMI — climb high or hold on!';
+    this.alert = this.tsunami.isMega
+      ? 'MEGA-TSUNAMI — SEEK THE HIGHEST PEAKS!'
+      : 'TSUNAMI — climb high or hold on!';
     this.alertTime = 9;
     this.tsunamiCooldown = 150;
     if (this.onTsunami) this.onTsunami();

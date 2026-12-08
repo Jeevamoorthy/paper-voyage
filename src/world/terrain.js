@@ -591,36 +591,38 @@ export class ChunkManager {
     const pcz = Math.floor(pos.z / cs);
     const R = this.radius;
 
-    // enqueue missing chunks nearest-first
-    this.queue.length = 0;
-    for (let dz = -R; dz <= R; dz++) {
-      for (let dx = -R; dx <= R; dx++) {
-        if (dx * dx + dz * dz > (R + 0.5) * (R + 0.5)) continue;
-        const cx = pcx + dx, cz = pcz + dz;
-        const k = this.key(cx, cz);
-        if (this.chunks.has(k) || this._queued?.has(k)) continue;
-        const d = dx * dx + dz * dz;
-        this.queue.push({ cx, cz, d });
+    // Only rescan/sort chunk grid when player crosses chunk border or queue is empty
+    if (pcx !== this._lastPcx || pcz !== this._lastPcz || !this.queue.length) {
+      this._lastPcx = pcx;
+      this._lastPcz = pcz;
+      this.queue.length = 0;
+      for (let dz = -R; dz <= R; dz++) {
+        for (let dx = -R; dx <= R; dx++) {
+          if (dx * dx + dz * dz > (R + 0.5) * (R + 0.5)) continue;
+          const cx = pcx + dx, cz = pcz + dz;
+          const k = this.key(cx, cz);
+          if (this.chunks.has(k) || this._queued?.has(k)) continue;
+          this.queue.push({ cx, cz, d: dx * dx + dz * dz });
+        }
+      }
+      this._queued = this._queued || new Set();
+      if (this.queue.length > 1) this.queue.sort((a, b) => a.d - b.d);
+
+      // unload far chunks
+      const maxD = R + 1.6;
+      for (const [k, chunk] of this.chunks) {
+        const dx = chunk.cx - pcx, dz = chunk.cz - pcz;
+        if (dx * dx + dz * dz > maxD * maxD) {
+          this.remove(k, chunk);
+        }
       }
     }
-    this._queued = this._queued || new Set();
-    this.queue.sort((a, b) => a.d - b.d);
 
     let built = 0;
-    for (const item of this.queue) {
-      if (built >= budget) break;
-      // Uniform resolution across all chunks eliminates T-junction cracks at borders
+    while (this.queue.length && built < budget) {
+      const item = this.queue.shift();
       this.build(item.cx, item.cz, this.res);
       built++;
-    }
-
-    // unload far chunks
-    const maxD = R + 1.6;
-    for (const [k, chunk] of this.chunks) {
-      const dx = chunk.cx - pcx, dz = chunk.cz - pcz;
-      if (dx * dx + dz * dz > maxD * maxD) {
-        this.remove(k, chunk);
-      }
     }
   }
 

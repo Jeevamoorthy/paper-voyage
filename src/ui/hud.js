@@ -21,6 +21,17 @@ class Minimap {
     this.lastX = 1e9;
     this.lastZ = 1e9;
     this.css = canvas.width / this.S;
+
+    // Pre-bake vignette overlay once instead of creating RadialGradient every draw
+    const W = canvas.width;
+    this.vignette = document.createElement('canvas');
+    this.vignette.width = this.vignette.height = W;
+    const vctx = this.vignette.getContext('2d');
+    const grd = vctx.createRadialGradient(W / 2, W / 2, W * 0.3, W / 2, W / 2, W * 0.72);
+    grd.addColorStop(0, 'rgba(0,0,0,0)');
+    grd.addColorStop(1, 'rgba(2,8,12,0.55)');
+    vctx.fillStyle = grd;
+    vctx.fillRect(0, 0, W, W);
   }
 
   renderMap(playerPos) {
@@ -82,13 +93,7 @@ class Minimap {
     }
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(this.off, 0, 0, W, W);
-
-    // softening vignette
-    const grd = ctx.createRadialGradient(W / 2, W / 2, W * 0.3, W / 2, W / 2, W * 0.72);
-    grd.addColorStop(0, 'rgba(0,0,0,0)');
-    grd.addColorStop(1, 'rgba(2,8,12,0.55)');
-    ctx.fillStyle = grd;
-    ctx.fillRect(0, 0, W, W);
+    ctx.drawImage(this.vignette, 0, 0, W, W);
 
     // landmarks
     for (const def of this.landmarks.defs.values()) {
@@ -97,8 +102,6 @@ class Minimap {
       if (mx < 6 || my < 6 || mx > W - 6 || my > W - 6) continue;
       ctx.save();
       ctx.translate(mx, my);
-      ctx.shadowColor = 'rgba(0,0,0,0.7)';
-      ctx.shadowBlur = 6;
       if (def.type === 'dock') {
         ctx.fillStyle = '#8ff0ff';
         ctx.fillRect(-4, -4, 8, 8);

@@ -1271,6 +1271,11 @@ export class Scatter {
     this.windUniform.value = 0.45 + windStrength * 1.6;
     this.playerPosUniform.value.copy(playerPos);
     this.nightFactor = nightFactor;
+
+    // Throttle season, bioluminescence, and chunk visibility culling to ~4 Hz
+    if (this._lastUpdateTime !== undefined && time - this._lastUpdateTime < 0.25) return;
+    this._lastUpdateTime = time;
+
     for (const bm of this.bioMats) {
       const base = bm.userData.baseEmissiveIntensity || 1.2;
       bm.emissiveIntensity = base * (0.25 + nightFactor * 2.1);
@@ -1282,9 +1287,9 @@ export class Scatter {
       const dx = rec.chunk.cx + 0.5 - px;
       const dz = rec.chunk.cz + 0.5 - pz;
       const d2 = dx * dx + dz * dz;
-      if (rec.grass) rec.grass.visible = d2 < 12;
-      if (rec.flowers) rec.flowers.visible = d2 < 22;
-      const showTrees = d2 < 30;
+      if (rec.grass) rec.grass.visible = d2 < 10;
+      if (rec.flowers) rec.flowers.visible = d2 < 18;
+      const showTrees = d2 < 26;
       for (const m of rec.treeList) m.visible = showTrees;
     }
   }

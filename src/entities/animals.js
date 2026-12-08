@@ -1109,11 +1109,13 @@ export class Wildlife {
     for (const d of this.deer) {
       if (!d.visible) continue;
       const dd = d.position.distanceTo(playerPos);
-      if (dd > 320) { d.visible = false; continue; }
+      if (dd > 280) { d.visible = false; continue; }
       const u = d.userData;
       u.timer -= dt;
-      const hHere = this.terrain.heightAt(d.position.x, d.position.z);
-      if (this.terrain.biomeAt(d.position.x, d.position.z, hHere) === BIOMES.OCEAN) { d.visible = false; continue; }
+      if (!u._groundInit) {
+        const hHere = this.terrain.heightAt(d.position.x, d.position.z);
+        if (this.terrain.biomeAt(d.position.x, d.position.z, hHere) === BIOMES.OCEAN) { d.visible = false; continue; }
+      }
 
       const torDist = tor ? Math.hypot(d.position.x - tor.center.x, d.position.z - tor.center.y) : Infinity;
       const fleeing = torDist < 180 || dd < 24;
@@ -1170,10 +1172,15 @@ export class Wildlife {
           d.position.z += (sz / sd) * push;
         }
       }
-      const h = this.terrain.heightAt(d.position.x, d.position.z);
-      d.position.y = h;
-      const n = this.terrain.normalAt(d.position.x, d.position.z, 1.2);
-      d.quaternion.setFromUnitVectors(UP, n).multiply(new THREE.Quaternion().setFromAxisAngle(UP, d.rotation.y));
+      if (walkSpeed > 0.05 || !u._groundInit) {
+        u._groundInit = true;
+        const h = this.terrain.heightAt(d.position.x, d.position.z);
+        d.position.y = h;
+        const n = this.terrain.normalAt(d.position.x, d.position.z, 1.2);
+        this._tmpQuat = this._tmpQuat || new THREE.Quaternion();
+        this._tmpQuat.setFromAxisAngle(UP, d.rotation.y);
+        d.quaternion.setFromUnitVectors(UP, n).multiply(this._tmpQuat);
+      }
       // Tornado suction: pull, spin, and lift deer into the vortex!
       if (tor && torDist < (tor.suctionRadius || 110)) {
         const pull = (1 - torDist / (tor.suctionRadius || 110)) * tor.strength;

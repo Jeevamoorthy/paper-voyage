@@ -18,23 +18,28 @@ import { clamp } from './core/noise.js';
 // ---------------------------------------------------------------------------
 // renderer
 // ---------------------------------------------------------------------------
+const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && window.innerWidth < 1024);
+const isLowEnd = isMobile || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4);
+
 const canvas = document.getElementById('game');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'default' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: !isMobile, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isLowEnd ? 1.0 : 1.25));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.03;
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.enabled = !isLowEnd;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.shadowMap.autoUpdate = false;
+renderer.shadowMap.needsUpdate = true;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.1, 6000);
 camera.position.set(0, 8, 18);
 const postfx = new PostFX(renderer, scene, camera);
 const qualityKeys = Object.keys(QUALITY_PRESETS);
-let qualityIdx = 1; // 'medium' default (fast on any browser without discrete GPU)
-postfx.setQuality('medium');
+let qualityIdx = isLowEnd ? 0 : 1; // 'low' on mobile/low-core, 'medium' on desktop
+postfx.setQuality(qualityKeys[qualityIdx]);
 
 // ---------------------------------------------------------------------------
 // world
@@ -81,8 +86,16 @@ try {
   console.warn('Some 3D assets unavailable — using procedural models', err);
 }
 
-const chunkManager = new ChunkManager(scene, terrain, { chunkSize: 160, res: 40, radius: 5 });
+const chunkManager = new ChunkManager(scene, terrain, {
+  chunkSize: 160,
+  res: isLowEnd ? 28 : 36,
+  radius: isLowEnd ? 3 : 4,
+});
 const scatter = new Scatter(scene, terrain, chunkManager, natureModels);
+const initPreset = QUALITY_PRESETS[qualityKeys[qualityIdx]];
+scatter.scatterScale = initPreset.scatterScale;
+scatter.grassScale = initPreset.grassScale;
+sky.iblInterval = initPreset.iblInterval;
 const landmarks = new Landmarks(scene, terrain, villageKit);
 const player = new Player(scene, terrain, ocean, vehicleModels);
 const wildlife = new Wildlife(scene, terrain, ocean, wildlifeModels);
@@ -280,6 +293,7 @@ function updatePrompt() {
 let loading = true;
 let loadingDone = false;
 let elapsed = 0;
+let frameCount = 0;
 let lastHUD = 0;
 let lastSound = 0;
 let last = performance.now();
@@ -433,6 +447,10 @@ function frame(now) {
     });
   }
 
+  if (renderer.shadowMap.enabled && ((frameCount & 1) === 0)) {
+    renderer.shadowMap.needsUpdate = true;
+  }
+  frameCount++;
   postfx.render(sky.night, controls.boost ? 1 : 0);
   input.endFrame();
   requestAnimationFrame(frame);

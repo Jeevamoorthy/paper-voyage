@@ -13,12 +13,6 @@ An open-world Three.js + Vite exploration game where a **Paper Boat** morphs smo
   - **Rigged Wildlife**: Quaternius CC0 rigged Stag, Deer, Wolf, Fox, Horse, and reef fish with `AnimationMixer` skeletal animation, plus eagles, dolphins, whales, crabs, and butterflies.
 - **WebGL Optimization**: Lightweight **Medium** preset by default (no discrete GPU required), tab-visibility pause (`0%` GPU when hidden), and `G` key to cycle `Low / Medium / High / Ultra`.
 
-## Wildlife Previews
-
-| Stag | Eagle | Dolphin | Whale |
-| :---: | :---: | :---: | :---: |
-| ![Stag](docs/screenshots/preview_stag.png) | ![Eagle](docs/screenshots/preview_eagle.png) | ![Dolphin](docs/screenshots/preview_dolphin.png) | ![Whale](docs/screenshots/preview_whale.png) |
-
 ## Run Locally
 
 ```bash
